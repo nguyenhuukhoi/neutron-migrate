@@ -529,10 +529,10 @@ def test_rollback_refuses_when_vm_port_present(h, capsys):
     capsys.readouterr()
     assert h.sync("--rollback", path, "--dry-run") == 3
     assert "network in use: 1 ports (compute:nova)" in capsys.readouterr().out
-    assert h.sync("--rollback", path, "-y") == 5
+    assert h.sync("--rollback", path, "-y") == 3  # refused before any delete (review F3)
     assert "network in use" in capsys.readouterr().out
     assert d.id in h.dst.networks_ and not created_calls(h, "delete_subnet")
-    assert h.journal("net-sync")["status"] == "rollback_incomplete"
+    assert h.journal("net-sync")["status"] == "applied"  # status unchanged
     h.dst.ports_.pop(vm.id)
     assert h.sync("--rollback", path, "-y") == 0
     assert d.id not in h.dst.networks_
@@ -556,7 +556,7 @@ def test_rollback_deletes_subnets_then_network_only_tool_created(h, capsys):
     d = next(n for n in h.dst.networks_.values() if n.segmentation_id == 102)
     d.tags = []
     capsys.readouterr()
-    assert h.sync("--rollback", path2, "-y") == 5
+    assert h.sync("--rollback", path2, "-y") == 3
     assert "not created by this tool" in capsys.readouterr().out
     assert d.id in h.dst.networks_
 

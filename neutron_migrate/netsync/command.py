@@ -248,10 +248,10 @@ def run_rollback(args, rt) -> int:
     out("ROLLBACK PLAN")
     display.table(("NETWORK", "VLAN", "DST NETWORK", "DST SUBNETS", "ACTION"), rows)
     display.print_issues(issues, with_port=False)
+    if issues:  # refused before deleting anything: journal status unchanged (review F3)
+        raise PreflightFailed("rollback refused; nothing changed")
     if args.dry_run:
         out()
-        if issues:
-            raise PreflightFailed("rollback would be refused; nothing changed")
         out("DRY-RUN: nothing changed. Roll back with the same command and -y.")
         return 0
 
@@ -265,9 +265,8 @@ def run_rollback(args, rt) -> int:
             if v["kind"] in ("skip", "nothing", "done"):
                 out(f"{head}  {v['action']}")
                 continue
-            if v.get("error"):
-                _rb_failed(j, n, idx, total, v["error"], args, path)
-                raise RollbackIncomplete(f"rollback refused; journal {path}")
+            if v.get("error"):  # appeared between the check above and now
+                _rb_stop(j, n, idx, total, v["error"], args, path, refused=True)
             out(head)
             try:
                 for se in n["subnets"]:
@@ -278,6 +277,8 @@ def run_rollback(args, rt) -> int:
                         out(f"  R2 deleted subnet {se['dst_id']} ({se['cidr']})")
                     except exceptions.NotFoundException:
                         out(f"  R2 subnet {se['dst_id']} already gone")
+                    se["rollback_deleted"] = True
+                    j.save()
                 n["rollback"]["step"] = "subnets_deleted"
                 j.save()
                 try:
@@ -290,8 +291,7 @@ def run_rollback(args, rt) -> int:
                                                     "detail": v["dst_id"]})
                 j.save()
             except exceptions.SDKException as exc:
-                _rb_failed(j, n, idx, total, err_text(exc), args, path)
-                raise RollbackIncomplete(f"rollback incomplete; journal {path}") from None
+                _rb_stop(j, n, idx, total, err_text(exc), args, path, refused=False)
         j.status = "rolled_back"
         j.save()
         out()
@@ -334,10 +334,26 @@ def _rollback_verdict(dst_ops, n: dict) -> dict:
     return {"kind": "delete", "action": f"delete {len(n['subnets'])} subnet(s) + network", "dst_id": net.id}
 
 
-def _rb_failed(j, n, idx, total, reason, args, path) -> None:
+def _deleted_any(j) -> bool:
+    return any((n.get("rollback") or {}).get("step") in ("subnets_deleted", "deleted")
+               or any(se.get("rollback_deleted") for se in n["subnets"]) for n in j.data["networks"])
+
+
+def _rb_stop(j, n, idx, total, reason, args, path, refused: bool):
+    """Stop the rollback: journal becomes rollback_incomplete only after a partial delete;
+    a refusal with nothing deleted leaves the journal status unchanged (exit 3)."""
+    partial = _deleted_any(j)
     n["rollback"]["error"] = display.redact(reason)
-    j.status = "rollback_incomplete"
+    if partial:
+        j.status = "rollback_incomplete"
     j.save()
+    _rb_failed(j, n, idx, total, reason, args, path)
+    if refused and not partial:
+        raise PreflightFailed(f"rollback refused; nothing changed; journal {path}")
+    raise RollbackIncomplete(f"rollback incomplete; journal {path}")
+
+
+def _rb_failed(j, n, idx, total, reason, args, path) -> None:
     display.print_failed(
         f"FAILED at rollback network {idx}/{total}  network={display.name_and_id(n['src']['name'], n['src']['id'])}  "
         f"dest={n['dst']['id']}",

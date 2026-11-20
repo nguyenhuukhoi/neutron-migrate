@@ -13,10 +13,19 @@ import ipaddress
 from dataclasses import dataclass, field
 
 from neutron_migrate.display import Issue, label
+from neutron_migrate.journal import parse_iso
 from neutron_migrate.neutron_ops import Network
 
 SUPPORTED_TYPES = ("vlan", "flat")
 TAG_PREFIX = "netsync:src="
+# an untagged dest network created up to this long before the journal still counts as ours
+# (resume adopt-by-name; tolerates clock skew between the tool host and the dest API)
+ADOPT_SKEW_SECONDS = 120
+
+
+def adopt_hint(src_network_id: str, dst_network_id: str) -> str:
+    return (f"if it is the network created by the interrupted run: openstack network set --tag "
+            f"{marker(src_network_id)} {dst_network_id} and rerun; otherwise delete it")
 
 
 def marker(src_network_id: str) -> str:
@@ -85,10 +94,9 @@ def owned_by_journal(d: Network, net: Network, journal_entry: dict | None, journ
     if marker(net.id) in (d.tags or []):
         return True
     if journal_entry.get("apply", {}).get("step") == "network_creating" and d.name == net.name and n_subnets == 0:
-        from neutron_migrate.journal import parse_iso
-
         created = parse_iso(d.created_at)
-        return created is not None and journal_created_ts is not None and created >= journal_created_ts - 1
+        return (created is not None and journal_created_ts is not None
+                and created >= journal_created_ts - ADOPT_SKEW_SECONDS)
     return False
 
 
@@ -112,8 +120,11 @@ def match(dst_ops, net: Network, src_cidrs: list[str], dst_physnet: str,
                                         network=nl))
         else:
             res.action = "error"
+            hint = ""
+            if journal_entry is not None and journal_entry.get("apply", {}).get("step") == "network_creating":
+                hint = "; " + adopt_hint(net.id, d.id)
             res.issues.append(Issue("ERROR", f"vlan {vlan_text(net)} exists on dest as {label(d.name, d.id)} ({d.id}) "
-                                             f"with CIDRs [{', '.join(have)}]; source has [{', '.join(want)}]",
+                                             f"with CIDRs [{', '.join(have)}]; source has [{', '.join(want)}]{hint}",
                                     network=nl))
     for cidr in want:
         for s in dst_ops.subnets(cidr=cidr):

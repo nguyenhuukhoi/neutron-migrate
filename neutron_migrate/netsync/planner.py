@@ -59,6 +59,30 @@ def step1_issue(net, sub, ports) -> Issue | None:
                  network=label(net.name, net.id), subnet=label(sub.name, sub.id))
 
 
+def host_route_issues(net, sub, ports) -> list[Issue]:
+    """WARN when a copied host_route points at a source DHCP/router port, which net-sync does not
+    create on dest (review F11)."""
+    service = {}
+    for p in ports:
+        if p.device_owner == "network:dhcp" or (p.device_owner or "").startswith("network:router"):
+            for f in p.fixed_ips:
+                service.setdefault(f["ip_address"], p)
+    out = []
+    for r in sub.host_routes or []:
+        p = service.get(r.get("nexthop"))
+        if p is not None:
+            out.append(Issue("WARN", f"host_route {r.get('destination')} via {r.get('nexthop')}: nexthop is SOURCE "
+                                     f"port {display_name(p)} ({p.device_owner}) which net-sync does not create on "
+                                     "dest", network=label(net.name, net.id), subnet=label(sub.name, sub.id)))
+    return out
+
+
+def display_name(p) -> str:
+    from neutron_migrate.display import name_and_id
+
+    return name_and_id(p.name, p.id)
+
+
 def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, project_map: dict,
          journal: jmod.Journal | None = None) -> tuple[list[dict], list[Issue], list[list[str]]]:
     """Return (journal network entries, issues, extra table rows for networks not journaled)."""
@@ -104,6 +128,7 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
             i = step1_issue(net, s, ports)
             if i:
                 issues.append(i)
+            issues.extend(host_route_issues(net, s, ports))
         dst_ports = dst_ops.ports_of(m.dst.id) if m.dst is not None else []
         choices = metadata_ip.choose_all(ports, v4, dst_ports, exclude, skip_first, nl, issues)
 

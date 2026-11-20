@@ -105,11 +105,11 @@ class SyncEngine:
         created = jmod.parse_iso(d.created_at)
         j_created = jmod.parse_iso(self.journal.data.get("created_at"))
         if (d.name == src["name"] and not self.dst.subnets_of(d.id) and created is not None
-                and j_created is not None and created >= j_created - 1):
+                and j_created is not None and created >= j_created - match_mod.ADOPT_SKEW_SECONDS):
             return d, "name"
         self.fail(f"vlan {src['vlan']} exists on dest as {display.name_and_id(d.name, d.id)} which this journal "
-                  "did not create")
-        return None, None
+                  f"did not create (no tag {match_mod.marker(src['id'])}; name, empty subnets and created_at within "
+                  f"{match_mod.ADOPT_SKEW_SECONDS} s do not all match); {match_mod.adopt_hint(src['id'], d.id)}")
 
     def n1(self, n: dict, resumed: bool) -> None:
         d = None
