@@ -249,7 +249,7 @@ Selection chuẩn hóa = {src auth_url+project, dst auth_url+project, src networ
 | `--dst-physnet NAME` | `physnet1` | |
 | `--metadata-skip-first N` | 3 | §7.2 |
 | `--exclude IP\|CIDR\|A-B` | ∅ | thêm vào occupied |
-| `--journal-dir`, `--rollback JOURNAL`, `--no-resume` | như dhcp-move | |
+| `--journal-dir`, `--rollback JOURNAL` | như dhcp-move | (`--no-resume` đã bỏ, §17) |
 
 Exit code: như DESIGN-V2 §10.
 
@@ -346,6 +346,18 @@ Trong mỗi nested VM: NIC mới làm `neutron_external_interface` (`globals.yml
 | A4 | rollback từ chối khi có port ngoài auto-created | đã duyệt (S13) |
 | A5 | lab `lab-ovnsync-1` + trunk L2 | đã duyệt (S13); cách chung L2 vẫn [SL] |
 | A6 | pool đích | **thay bằng S7**: pool = `[X,X]` |
+
+## 17. Thay đổi sau code review (2026-11-20, user chốt)
+
+| # | Thay đổi | Thay cho |
+|---|---|---|
+| R1 (1B) | AAP có CIDR chứa trọn subnet (port NGUỒN **hoặc** ĐÍCH trong tập occupied của IP metadata) → preflight **ERROR** exit 3 với thông điệp như DESIGN-V2 §18 R1 | §7.2 |
+| R2 (2A) | Rerun tiếp journal dở khi mọi network nguồn của journal nằm trong selection và cùng cloud nguồn + đích (auth_url + project cred), cùng `--exclude`; tool cũng đòi cùng `--metadata-skip-first`, `--dst-physnet`, sha256 project-map (đổi chúng là đổi thứ sẽ tạo). Network mới → INFO, để lần sau; không phủ → ERROR xung đột kèm path | §8.2 |
+| R3 | Bỏ `--no-resume` | §10 |
+| R4 (F3) | Rollback bị từ chối (network đích có port lạ) → exit 3, status journal **không đổi**, kiểm cho mọi network trước khi xóa gì; `rollback_incomplete` (exit 5) chỉ khi đã xóa một phần | §8.3 R1 "exit 5" |
+| R5 (F5) | Adopt-by-name khi resume chấp nhận `created_at` đích sớm hơn journal tối đa 120 s (lệch đồng hồ); không adopt được → lỗi kèm gợi ý `openstack network set --tag netsync:src=<id> <net>` hoặc xóa network | §8.2 |
+| R6 (F11) | WARN khi host_route copy có nexthop = fixed IP của port `network:dhcp` / `network:router_*` nguồn | §5.2 |
+| R7 (lab) | P2: đích là OVN nếu có agent sống loại `OVN Controller agent` **hoặc** `OVN Controller Gateway agent` (kolla AIO chỉ báo loại sau); thêm WARN riêng khi không có `OVN Metadata agent` / `OVN Neutron agent` | §6 P2 |
 
 ## 16. Future / ngoài phạm vi
 

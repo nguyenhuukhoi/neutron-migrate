@@ -311,7 +311,8 @@ FAILED at port 2/4  network=net-two-agents (4444…)  subnet=sub2 (2222…)  por
 | `--agent-timeout SECONDS` | 120 | §4.1 |
 | `--verify-cmd TEMPLATE`, `--verify-timeout` | none / 30 | §4.2 |
 | `--rollback JOURNAL` | — | không kết hợp filter; đọc journal trước khi connect; chỉ `schema: 2` |
-| `--no-resume` | off | ép transaction mới (vẫn chặn nếu network trùng) |
+| `--down-timeout SECONDS` | 15 | P2: chờ port DOWN sau remove; quá hạn → WARN, vẫn add (§18) |
+| `--heartbeat-max-age SECONDS` | 75 | F9 (§18) |
 
 | Exit | Nghĩa |
 |---|---|
@@ -448,6 +449,23 @@ Lab: `lab-ovsdhcp-1` (203.0.113.211) + `lab-ovsdhcp-2` (203.0.113.213) từ [Lab
 | Q2 | Routed network (segment) | **đã duyệt**: ERROR |
 | Q3 | Journal v1 rollback bằng v2 | **bác**: không đọc journal v1 (D9) |
 | Q4 | Tên lệnh | **chỉ** `neutron-migrate dhcp-move`; không wrapper `change_dhcp_ip.py` (D9) |
+
+## 18. Thay đổi sau code review (2026-11-20, user chốt)
+
+| # | Thay đổi | Thay cho |
+|---|---|---|
+| R1 (1B) | `allowed_address_pairs` có CIDR **chứa trọn subnet** (prefixlen ≤ prefixlen subnet, vd `0.0.0.0/0`) → preflight **ERROR** exit 3, nêu port (tên + UUID, device_owner), network, AAP: `AAP <cidr> covers the whole subnet <cidr>; change the port's allowed_address_pairs to specific IPs and rerun`. AAP nhỏ hơn subnet giữ nguyên hành vi range bị chiếm | §5.1 dòng AAP "lớn hơn → range" |
+| R2 (2A) | Rerun **tiếp journal dở** khi mọi `network_id` của journal nằm trong selection hiện tại **và** cùng `auth_url` + project cred **và** cùng `--exclude`; network mới (không có trong journal) in INFO, để lần chạy sau. Selection không phủ journal → giữ ERROR xung đột kèm path journal | §3.4 "selection chuẩn hóa bằng selection hiện tại" |
+| R3 | Bỏ `--no-resume` | §10 |
+| R4 | `--down-timeout` (15 s) cho bước chờ DOWN ở P2; `--agent-timeout` chỉ còn cho P4 (adopt/verify) | §3.2 P2 dùng `--agent-timeout` |
+| R5 | `--heartbeat-max-age` (mặc định 75 s) | F9 cố định 75 s |
+| R6 | Luôn in bảng PLAN (cả khi 0 port đổi) trước `No IP changes planned` | §5.4 |
+| R7 | Ctrl-C trong `--pause` → khối FAILED, exit 4, `apply_incomplete` | — |
+| R8 | Rollback entry dừng ở `ip_updated` mà PUT chưa tới Neutron (fixed == ban đầu, device_id của agent, không có `revision_after`) → `restored` **không** cycle agent; preview hiện `(no change)` | §3.2 "rollback luôn remove/add" |
+| R9 | P4 timeout sau nhánh 409-on-add → FAILED in lệnh tay remove/add | — |
+| R10 | Preflight ERROR khi 2 DHCP agent trùng short hostname | F8 |
+| R11 | GET/list thử lại tối đa 3 lần khi 5xx/lỗi kết nối; ghi không bao giờ thử lại | — |
+| R12 | SDK `add/remove_dhcp_agent_*` nuốt lỗi HTTP → wrapper tự POST/DELETE + `raise_from_response` | §1.4 |
 
 ## 17. Future — IPv6 (ngoài phạm vi v2, giữ lại kết quả nghiên cứu)
 

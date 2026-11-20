@@ -78,7 +78,9 @@ neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-
 Target address rule: the last usable address of the subnet CIDR (`/24` -> `.254`, `/31` -> last, `/32`
 skipped), walking down to the nearest address that is not the network/broadcast address, the gateway,
 a fixed IP of any port, inside an `allowed_address_pairs` entry (IP or CIDR) of any port, already
-planned for another DHCP port, or `--exclude`d. Allocation pools are ignored (Neutron accepts an
+planned for another DHCP port, or `--exclude`d. An `allowed_address_pairs` entry whose CIDR covers the
+whole subnet (e.g. `0.0.0.0/0`) is a preflight ERROR: change that port's pairs to specific IPs and rerun.
+Allocation pools are ignored (Neutron accepts an
 explicit fixed IP outside the pool). A port already at its best address is left alone, so a second
 run plans nothing. The plan table explains the choice:
 
@@ -100,7 +102,8 @@ Per port (one at a time, `--pause` between ports):
 
 Preflight (dry-run and apply, ERROR = exit 3, nothing changed): admin credentials, selection
 (`--network` names are resolved after `--project` filtering), network `admin_state_up`, routed networks,
-stale `reserved_dhcp_port` ports, orphan DHCP ports, DHCP agents alive/admin-up/recent heartbeat,
+stale `reserved_dhcp_port` ports, orphan DHCP ports, DHCP agents alive/admin-up/recent heartbeat
+(`--heartbeat-max-age`), two DHCP agents with the same short hostname,
 single-agent networks (WARN: DHCP gap), flat/vlan networks (WARN: consider `--exclude`), IPv6 (WARN, skipped).
 The dry-run also prints an `IMPACT` line per subnet (VM count, isolated subnet / DNS hints, lease renew time).
 
@@ -111,11 +114,12 @@ The dry-run also prints an `IMPACT` line per subnet (VM count, isolated subnet /
 | `--project NAME\|ID`, `--network NAME\|ID` | at least one | repeatable |
 | `--exclude IP\|CIDR\|A-B` | none | repeatable |
 | `--pause SECONDS` | 5 | between two ports |
-| `--agent-timeout SECONDS` | 120 | P2 DOWN wait and P4 verify |
+| `--agent-timeout SECONDS` | 120 | P4: wait for the agent to re-adopt the port and verify |
+| `--down-timeout SECONDS` | 15 | P2: wait for the port to go DOWN after remove; on timeout WARN and continue with add |
+| `--heartbeat-max-age SECONDS` | 75 | preflight: max age of a DHCP agent heartbeat |
 | `--verify-cmd TEMPLATE`, `--verify-timeout` | none, 30 | placeholders `{host} {network_id} {port_id} {ip} {ips}` (values shell-quoted) |
 | `--journal-dir DIR` | `./journals` | |
 | `--rollback JOURNAL` | | cannot be combined with selection options |
-| `--no-resume` | off | never continue an incomplete journal (still refused if it touches the same networks) |
 
 ## net-sync (step 2, source -> dest OVN)
 
@@ -136,6 +140,10 @@ neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-
 * `X` (metadata IP) = first free address walking up from `network + 1 + --metadata-skip-first` (default 3,
   i.e. `.4`), skipping the gateway, every fixed IP and allowed address pair of the source network's ports,
   every dest port of the dest network, and `--exclude`. Column `WHY NOT FIRST IP` explains a different choice.
+  An allowed address pair covering the whole subnet (source or dest port) is a preflight ERROR.
+* The dest must look like ML2/OVN: an alive `OVN Controller agent` or `OVN Controller Gateway agent`
+  (otherwise WARN, verify checks only the pool), plus an `OVN Metadata agent` / `OVN Neutron agent` for the
+  metadata port (otherwise WARN). A host route whose nexthop is a source DHCP/router port is a WARN.
 * Dest already has the same VLAN with the same IPv4 CIDRs -> `skip (match)` (current metadata IP and pool
   are reported, never changed). Same VLAN with other CIDRs, or a source CIDR on another dest VLAN -> ERROR.
 * Dest project = same name (same domain name when the source domain is not `Default`), or from
@@ -157,7 +165,7 @@ proj-a: proj-a-dst
 | `--dst-physnet NAME` | `physnet1` | |
 | `--metadata-skip-first N` | 3 | |
 | `--exclude IP\|CIDR\|A-B` | none | |
-| `--journal-dir`, `--rollback JOURNAL`, `--no-resume` | as dhcp-move | |
+| `--journal-dir`, `--rollback JOURNAL` | as dhcp-move | |
 
 After apply the tool prints the manual OVN checks, e.g.
 `docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=<dest subnet>`.
@@ -167,10 +175,12 @@ After apply the tool prints the manual OVN checks, e.g.
 Every apply writes a journal (`<journal-dir>/<tool>-<transaction id>.json`, schema 2, mode 0600, atomic
 replace). A lock file `<journal-dir>/.lock` prevents two runs at once.
 
-* **Rerun = continue.** If a run stops (error, Ctrl-C, crash), run the **same command** again: the
-  incomplete journal with the same selection (same cloud identity, projects, networks, options) is
-  resumed from the step it reached, after reconciling with the live state. A different selection that
-  touches the same networks is refused (exit 3). The `FAILED` block prints the exact `continue` and
+* **Rerun = continue.** If a run stops (error, Ctrl-C, crash), run the **same command** again: an
+  incomplete journal is resumed from the step it reached (after reconciling with the live state) when all
+  of its networks are in the current selection and the cloud identity and `--exclude` are the same (net-sync
+  also: dest cloud, `--metadata-skip-first`, `--dst-physnet`, project map). Selected networks that are not
+  in the journal are listed as INFO and left for the next run. A selection that does not cover the journal
+  is refused (exit 3) and the message names the journal. The `FAILED` block prints the exact `continue` and
   `rollback` commands; `<- RERUN NOW` marks the state where the DB already has the new IP but dnsmasq
   still serves the old one.
 * **Rollback is manual**, newest change first:
@@ -182,9 +192,14 @@ neutron-migrate net-sync --dst-rc /root/dst-openrc.sh --rollback ./journals/net-
 ```
 
   dhcp-move rollback puts the old addresses back and cycles each agent again (the preview shows the live
-  current IP; it refuses if an old address is now used by another port). net-sync rollback deletes only
-  networks/subnets carrying its `netsync:src=` tag, subnets first, and refuses while the network has ports
-  other than `network:distributed`/`network:dhcp`. Pre-existing (matched) networks are skipped.
+  current IP; it refuses if an old address is now used by another port). An entry whose apply PUT never
+  reached Neutron is marked restored without an agent cycle. net-sync rollback deletes only
+  networks/subnets carrying its `netsync:src=` tag, subnets first; it is refused (exit 3, journal unchanged)
+  while a network has ports other than `network:distributed`/`network:dhcp`, and becomes
+  `rollback_incomplete` (exit 5) only after a partial delete. Pre-existing (matched) networks are skipped.
+  When resuming net-sync, an untagged dest network created by the interrupted run is adopted if its name
+  matches, it has no subnets and it was created at most 120 s before the journal; otherwise the error says
+  to tag it (`openstack network set --tag netsync:src=<source id> <net>`) or delete it.
   A relative journal name is also looked up in `--journal-dir`. Only schema-2 journals are accepted.
 
 ## Exit codes
@@ -193,12 +208,14 @@ neutron-migrate net-sync --dst-rc /root/dst-openrc.sh --rollback ./journals/net-
 |---|---|
 | 0 | dry-run / apply / rollback finished, or nothing to do |
 | 1 | unexpected error (traceback on stderr, secrets scrubbed) |
-| 2 | bad arguments, rc file missing variables / prompting without a terminal, journal schema not 2, lock held |
+| 2 | bad arguments, rc file missing variables / prompting without a terminal, journal schema not 2 or missing keys, lock held |
 | 3 | preflight ERROR - nothing was changed |
 | 4 | apply incomplete - journal `apply_incomplete`, rerun the same command |
 | 5 | rollback incomplete - journal `rollback_incomplete`, rerun the rollback command |
 
-All output goes to stdout in order; stderr is used only for the exit-1 traceback.
+All output goes to stdout in order; stderr is used only for the exit-1 traceback. Read-only API calls are
+retried up to 3 times on HTTP 5xx / connection errors; writes are never retried. If `bash` fails while
+sourcing an rc file, its stderr (secrets scrubbed) is part of the exit-2 message.
 
 ## Tests
 
