@@ -7,6 +7,8 @@ N3 verify (pool == [X,X], DHCP flag, metadata port == X, mtu) -> done
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 from openstack import exceptions
 
 from neutron_migrate import display
@@ -46,7 +48,7 @@ class SyncEngine:
         n.setdefault("history", []).append({"at": self.journal.now(), "phase": "apply", "step": step,
                                             "detail": detail})
 
-    def fail(self, reason: str, subnet: str = "-"):
+    def fail(self, reason: str, subnet: str = "-") -> NoReturn:
         raise NetFailed(reason, subnet)
 
     # ------------------------------------------------------------------ loop

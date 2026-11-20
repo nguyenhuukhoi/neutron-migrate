@@ -123,7 +123,6 @@ def plan_network(inv: NetInventory, agents: list, exclude, project_name: str,
         if e["after"] == e["before"]:
             e["apply"]["step"] = "skipped"
         entries.append(e)
-    entries.sort(key=lambda e: (e["agent"]["host"], e["port_id"]))
     return entries
 
 

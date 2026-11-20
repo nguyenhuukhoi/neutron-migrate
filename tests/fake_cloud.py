@@ -16,6 +16,7 @@ import uuid
 from openstack import exceptions
 
 from neutron_migrate.dhcpmove.inventory import expected_device_id
+from neutron_migrate.journal import iso
 from neutron_migrate.neutron_ops import (
     DHCP_AGENT_TYPE,
     OVN_CONTROLLER_AGENT_TYPE,
@@ -30,7 +31,7 @@ from neutron_migrate.neutron_ops import (
 AUTO_DELETE_OWNERS = ("network:dhcp", "network:distributed", "network:floatingip_agent_gateway")
 
 
-def uid(prefix: str = "") -> str:
+def uid() -> str:
     return str(uuid.uuid4())
 
 
@@ -88,10 +89,8 @@ class FakeCloud:
 
     def new_agent(self, host: str, *, alive: bool = True, admin_up: bool = True, agent_type: str = DHCP_AGENT_TYPE,
                   heartbeat_age: float = 5.0, agent_id: str | None = None) -> Agent:
-        from neutron_migrate.journal import iso
-
         hb = iso(self.clock.time() - heartbeat_age).replace("T", " ").rstrip("Z")[:19]
-        a = Agent(id=agent_id or uid("agent"), host=host, agent_type=agent_type, alive=alive,
+        a = Agent(id=agent_id or uid(), host=host, agent_type=agent_type, alive=alive,
                   admin_state_up=admin_up, heartbeat_at=hb)
         self.agents_[a.id] = a
         return a
@@ -99,7 +98,7 @@ class FakeCloud:
     def add_network(self, name: str, *, project_id: str | None = None, network_type: str = "vlan",
                     physnet: str | None = "physnet1", segid: int | None = 100, mtu: int = 1500,
                     admin_up: bool = True, net_id: str | None = None, **kw) -> Network:
-        n = Network(id=net_id or uid("net"), name=name, project_id=project_id or self.project_id,
+        n = Network(id=net_id or uid(), name=name, project_id=project_id or self.project_id,
                     admin_state_up=admin_up, network_type=network_type,
                     physical_network=physnet if network_type in ("vlan", "flat") else None,
                     segmentation_id=segid if network_type in ("vlan", "vxlan", "geneve") else None, mtu=mtu,
@@ -121,7 +120,7 @@ class FakeCloud:
                 pools = [{"start": str(net.network_address + 2), "end": str(net.broadcast_address - 1)}]
             else:
                 pools = []
-        s = Subnet(id=subnet_id or uid("sub"), network_id=network.id, cidr=str(net), name=name,
+        s = Subnet(id=subnet_id or uid(), network_id=network.id, cidr=str(net), name=name,
                    ip_version=ip_version or net.version, gateway_ip=gateway, enable_dhcp=enable_dhcp,
                    allocation_pools=pools, project_id=network.project_id, **kw)
         self.subnets_[s.id] = s
@@ -131,8 +130,8 @@ class FakeCloud:
     def add_port(self, network: Network, ips: list[tuple[Subnet, str]] | None = None, *, name: str = "",
                  owner: str = "compute:nova", device_id: str = "", host: str | None = None, status: str = "ACTIVE",
                  aap: list[str] | None = None, port_id: str | None = None) -> Port:
-        p = Port(id=port_id or uid("port"), network_id=network.id, name=name, device_owner=owner,
-                 device_id=device_id or uid("dev"), binding_host_id=host, status=status,
+        p = Port(id=port_id or uid(), network_id=network.id, name=name, device_owner=owner,
+                 device_id=device_id or uid(), binding_host_id=host, status=status,
                  fixed_ips=[{"subnet_id": s.id, "ip_address": ip} for s, ip in (ips or [])],
                  allowed_address_pairs=[{"ip_address": a, "mac_address": "fa:16:3e:00:00:01"} for a in aap or []],
                  revision_number=1, project_id=network.project_id)
@@ -155,7 +154,7 @@ class FakeCloud:
         p.revision_number = (p.revision_number or 0) + 1
 
     def _metadata_port(self, n: Network) -> Port:
-        p = Port(id=uid("meta"), network_id=n.id, name="", device_owner="network:distributed",
+        p = Port(id=uid(), network_id=n.id, name="", device_owner="network:distributed",
                  device_id=f"ovnmeta-{n.id}", status="DOWN", fixed_ips=[], revision_number=1,
                  project_id=n.project_id)
         self.ports_[p.id] = p
@@ -292,7 +291,7 @@ class FakeCloud:
                     attrs.get("provider_network_type"), attrs.get("provider_physical_network"),
                     attrs.get("provider_segmentation_id")):
                 raise exceptions.ConflictException(message="VlanIdInUse")
-        n = Network(id=uid("dnet"), name=attrs.get("name", ""), project_id=attrs.get("project_id"),
+        n = Network(id=uid(), name=attrs.get("name", ""), project_id=attrs.get("project_id"),
                     admin_state_up=attrs.get("is_admin_state_up", True),
                     network_type=attrs.get("provider_network_type"),
                     physical_network=attrs.get("provider_physical_network"),
@@ -301,8 +300,8 @@ class FakeCloud:
                     port_security_enabled=attrs.get("is_port_security_enabled", True),
                     description=attrs.get("description", ""), tags=list(attrs.get("tags") or []),
                     vlan_transparent=attrs.get("is_vlan_transparent"), dns_domain=attrs.get("dns_domain"),
-                    created_at="2026-11-20T00:00:00Z")
-        n.created_at = __import__("neutron_migrate.journal", fromlist=["iso"]).iso(self.clock.time())
+)
+        n.created_at = iso(self.clock.time())
         self.networks_[n.id] = n
         self.bindings[n.id] = []
         if self.ovn:
@@ -368,7 +367,7 @@ class FakeCloud:
             if gw and int(ipaddress.ip_address(pool["start"])) <= int(ipaddress.ip_address(gw)) <= int(
                     ipaddress.ip_address(pool["end"])):
                 raise exceptions.BadRequestException(message="GatewayConflictWithAllocationPools")
-        s = Subnet(id=uid("dsub"), network_id=net_id, cidr=str(cidr), name=attrs.get("name", ""),
+        s = Subnet(id=uid(), network_id=net_id, cidr=str(cidr), name=attrs.get("name", ""),
                    ip_version=attrs.get("ip_version", 4), gateway_ip=gw, enable_dhcp=attrs.get("is_dhcp_enabled", True),
                    allocation_pools=[dict(p) for p in pools], dns_nameservers=list(attrs.get("dns_nameservers") or []),
                    host_routes=list(attrs.get("host_routes") or []),

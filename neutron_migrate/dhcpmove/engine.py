@@ -13,6 +13,8 @@ Journal discipline:
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 from openstack import exceptions
 
 from neutron_migrate import display, ipplan
@@ -87,7 +89,7 @@ class Engine:
     def save(self) -> None:
         self.journal.save()
 
-    def fail(self, reason: str):
+    def fail(self, reason: str) -> NoReturn:
         raise PortFailed(reason)
 
     def other_agent(self, device_id: str, network_id: str):
@@ -191,7 +193,6 @@ class Engine:
                   f"{display.ips_text(f['ip_address'] for f in port.fixed_ips)}; expected "
                   f"{display.ips_text(f['ip_address'] for f in src)} or "
                   f"{display.ips_text(f['ip_address'] for f in dst)}")
-        return ""  # unreachable
 
     # ------------------------------------------------------------------ P1
     def p1(self, e: dict, port):
@@ -289,7 +290,6 @@ class Engine:
             self.fail(f"after remove the port still belongs to {agent['host']} but the agent does not host "
                       "the network")
         self.fail(self.adopted_reason(e, port.device_id))
-        return ""
 
     # ------------------------------------------------------------------ P3
     def p3(self, e: dict) -> None:

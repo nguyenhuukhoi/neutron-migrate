@@ -6,7 +6,7 @@ import ipaddress
 
 from neutron_migrate import ipplan
 from neutron_migrate import journal as jmod
-from neutron_migrate.display import Issue, label
+from neutron_migrate.display import Issue, label, name_and_id
 from neutron_migrate.netsync import attrs as attrs_mod
 from neutron_migrate.netsync import mapping as mapping_mod
 from neutron_migrate.netsync import match as match_mod
@@ -89,15 +89,9 @@ def host_route_issues(net, sub, ports) -> list[Issue]:
         p = service.get(r.get("nexthop"))
         if p is not None:
             out.append(Issue("WARN", f"host_route {r.get('destination')} via {r.get('nexthop')}: nexthop is SOURCE "
-                                     f"port {display_name(p)} ({p.device_owner}) which net-sync does not create on "
+                                     f"port {name_and_id(p.name, p.id)} ({p.device_owner}) which net-sync does not create on "
                                      "dest", network=label(net.name, net.id), subnet=label(sub.name, sub.id)))
     return out
-
-
-def display_name(p) -> str:
-    from neutron_migrate.display import name_and_id
-
-    return name_and_id(p.name, p.id)
 
 
 def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, project_map: dict,
