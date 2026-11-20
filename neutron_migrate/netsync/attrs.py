@@ -1,0 +1,79 @@
+"""Attributes copied from source to dest (DESIGN-NETSYNC §5)."""
+
+from __future__ import annotations
+
+from neutron_migrate.display import Issue, label
+from neutron_migrate.netsync.match import marker
+
+
+def network_attrs(net, dst_project_id: str, dst_physnet: str, exts: set[str],
+                  issues: list[Issue] | None = None) -> tuple[dict, list[str]]:
+    """Return (create_network kwargs, tags). Tags are inside kwargs only with ``tag-creation``."""
+    nl = label(net.name, net.id)
+    issues = issues if issues is not None else []
+    attrs: dict = {
+        "name": net.name,
+        "provider_network_type": net.network_type,
+        "provider_physical_network": dst_physnet,
+        "is_shared": bool(net.shared),
+        "is_router_external": bool(net.router_external),
+        "is_admin_state_up": bool(net.admin_state_up),
+        "description": net.description or "",
+        "project_id": dst_project_id,
+    }
+    if net.network_type == "vlan":
+        attrs["provider_segmentation_id"] = net.segmentation_id
+    if net.mtu:
+        attrs["mtu"] = int(net.mtu)
+    if net.port_security_enabled is not None:
+        attrs["is_port_security_enabled"] = bool(net.port_security_enabled)
+    if net.vlan_transparent:
+        attrs["is_vlan_transparent"] = True
+    if net.dns_domain:
+        if "dns-domain-ports" in exts:
+            attrs["dns_domain"] = net.dns_domain
+        else:
+            issues.append(Issue("WARN", f"dns_domain {net.dns_domain} not copied: dest lacks dns-domain-ports",
+                                network=nl))
+    if net.qos_policy_id:
+        issues.append(Issue("WARN", f"qos_policy_id {net.qos_policy_id} not copied", network=nl))
+    tags = list(net.tags or []) + [marker(net.id)]
+    if "tag-creation" in exts:
+        attrs["tags"] = tags
+    return attrs, tags
+
+
+def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_ip: str,
+                 exts: set[str]) -> tuple[dict, list[str]]:
+    """create_subnet kwargs: allocation pool = exactly the metadata IP (S7); gateway_ip copied even if null."""
+    attrs: dict = {
+        "name": sub.name,
+        "network_id": dst_network_id,
+        "ip_version": 4,
+        "cidr": sub.cidr,
+        "gateway_ip": sub.gateway_ip,
+        "allocation_pools": [{"start": metadata_ip, "end": metadata_ip}],
+        "dns_nameservers": list(sub.dns_nameservers or []),
+        "host_routes": [dict(r) for r in (sub.host_routes or [])],
+        "is_dhcp_enabled": bool(sub.enable_dhcp),
+        "description": sub.description or "",
+        "project_id": dst_project_id,
+    }
+    if sub.service_types:
+        attrs["service_types"] = list(sub.service_types)
+    tags = list(sub.tags or []) + [marker(sub.id)]
+    if "tag-creation" in exts:
+        attrs["tags"] = tags
+    return attrs, tags
+
+
+def subnet_issues(sub, network_label: str) -> list[Issue]:
+    out = []
+    sl = label(sub.name, sub.id)
+    if sub.segment_id:
+        out.append(Issue("ERROR", f"routed subnet (segment_id {sub.segment_id}) not supported", network=network_label,
+                         subnet=sl))
+    if sub.subnetpool_id:
+        out.append(Issue("WARN", f"subnetpool_id {sub.subnetpool_id} not copied (CIDR copied as is)",
+                         network=network_label, subnet=sl))
+    return out

@@ -1,0 +1,199 @@
+"""net-sync inventory + preflight + plan (DESIGN-NETSYNC §3-§7, preflight §6 P2-P13)."""
+
+from __future__ import annotations
+
+import ipaddress
+
+from neutron_migrate import ipplan
+from neutron_migrate import journal as jmod
+from neutron_migrate.display import Issue, label
+from neutron_migrate.netsync import attrs as attrs_mod
+from neutron_migrate.netsync import mapping as mapping_mod
+from neutron_migrate.netsync import match as match_mod
+from neutron_migrate.netsync import metadata_ip
+from neutron_migrate.netsync.metadata_ip import DISTRIBUTED_OWNER
+
+STEP1_SLACK = 8  # P7: a relocated DHCP port sits within last_usable - 8
+
+
+def pools_text(pools) -> str:
+    out = []
+    for p in pools or []:
+        out.append(p["start"] if p["start"] == p["end"] else f"{p['start']}-{p['end']}")
+    return ", ".join(out) or "-"
+
+
+def single_pool(ip: str | None) -> list[dict]:
+    return [{"start": ip, "end": ip}] if ip else []
+
+
+def extension_issues(exts: set[str], need_vlan_transparent: bool) -> list[Issue]:
+    out = []
+    if "provider" not in exts:
+        out.append(Issue("ERROR", "dest lacks the 'provider' extension"))
+    if "standard-attr-tag" not in exts:
+        out.append(Issue("ERROR", "dest lacks tag support (standard-attr-tag): cannot mark created resources"))
+    elif "tag-creation" not in exts:
+        out.append(Issue("INFO", "dest lacks 'tag-creation': tags are set right after each create"))
+    if need_vlan_transparent and "vlan-transparent" not in exts:
+        out.append(Issue("ERROR", "a source network is vlan_transparent but dest lacks 'vlan-transparent'"))
+    return out
+
+
+def step1_issue(net, sub, ports) -> Issue | None:
+    """P7: source DHCP-agent ports not yet relocated by dhcp-move."""
+    n = ipaddress.ip_network(sub.cidr, strict=False)
+    last = ipplan.last_usable(n)
+    if last is None:
+        return None
+    low = []
+    for p in ports:
+        if p.device_owner != "network:dhcp":
+            continue
+        for f in p.fixed_ips:
+            if f.get("subnet_id") == sub.id and ipplan.ip_int(f["ip_address"]) < last - STEP1_SLACK:
+                low.append(f["ip_address"])
+    if not low:
+        return None
+    return Issue("WARN", f"source DHCP ports not relocated (run dhcp-move first): {', '.join(sorted(low))}",
+                 network=label(net.name, net.id), subnet=label(sub.name, sub.id))
+
+
+def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, project_map: dict,
+         journal: jmod.Journal | None = None) -> tuple[list[dict], list[Issue], list[list[str]]]:
+    """Return (journal network entries, issues, extra table rows for networks not journaled)."""
+    issues: list[Issue] = []
+    extra_rows: list[list[str]] = []
+    exts = dst_ops.extension_aliases()
+    issues.extend(extension_issues(exts, any(n.vlan_transparent for n in sel.networks)))
+
+    dst_projects = mapping_mod.resolve(src_ops, dst_ops, [n.project_id for n in sel.networks], project_map, issues)
+    physnet_nets = [n for n in dst_ops.networks(provider_physical_network=dst_physnet)]
+    j_entries = {e["src"]["id"]: e for e in (journal.data["networks"] if journal else [])}
+    j_created = jmod.parse_iso(journal.data.get("created_at")) if journal else None
+
+    entries: list[dict] = []
+    for net in sel.networks:
+        nl = label(net.name, net.id)
+        subnets = src_ops.subnets_of(net.id)
+        v4 = [s for s in subnets if s.ip_version == 4]
+        for s in subnets:
+            if s.ip_version != 4:
+                issues.append(Issue("WARN", f"IPv6 subnet {s.cidr} skipped (out of scope)", network=nl,
+                                    subnet=label(s.name, s.id)))
+        src_project = sel.project_name(net.project_id)
+        dp = dst_projects.get(net.project_id)
+        if not v4:
+            issues.append(Issue("WARN", "no IPv4 subnet: network skipped", network=nl))
+            extra_rows.append([f"{src_project} -> {dp.name if dp else '?'}", nl, match_mod.vlan_text(net),
+                               str(net.mtu or "-"), "skip (IPv6 only)", "-", "-", "-", "-", "-", "-", "-"])
+            continue
+        src_issues = match_mod.source_issues(net, dst_physnet)
+        for s in v4:
+            src_issues.extend(attrs_mod.subnet_issues(s, nl))
+        issues.extend(src_issues)
+        if any(i.is_error for i in src_issues):
+            extra_rows.append([f"{src_project} -> {dp.name if dp else '?'}", nl, match_mod.vlan_text(net),
+                               str(net.mtu or "-"), "error", "-", "-", "-", "-", "-", "-", "-"])
+            continue
+
+        m = match_mod.match(dst_ops, net, [s.cidr for s in v4], dst_physnet, j_entries.get(net.id), j_created)
+        issues.extend(m.issues)
+        ports = src_ops.ports_of(net.id)
+        for s in v4:
+            i = step1_issue(net, s, ports)
+            if i:
+                issues.append(i)
+        dst_ports = dst_ops.ports_of(m.dst.id) if m.dst is not None else []
+        choices = metadata_ip.choose_all(ports, v4, dst_ports, exclude, skip_first)
+
+        net_attrs, net_tags = attrs_mod.network_attrs(net, dp.id if dp else None, dst_physnet, exts, issues)
+        entry = {
+            "src": {"id": net.id, "name": net.name, "project_id": net.project_id, "vlan": net.segmentation_id,
+                    "type": net.network_type, "physnet": net.physical_network, "mtu": net.mtu},
+            "src_project_name": src_project,
+            "dst_project_name": dp.name if dp else None,
+            "action": m.action,
+            "dst": {"id": m.dst.id if m.dst is not None else None, "project_id": dp.id if dp else None,
+                    "name": net.name, "metadata_port_id": None},
+            "network_attrs": net_attrs,
+            "network_tags": net_tags,
+            "subnets": [],
+            "apply": {"step": "skipped" if m.action == "skip" else "pending", "error": None},
+            "rollback": {"step": None},
+            "history": [],
+        }
+        meta_ports = [p for p in dst_ports if p.device_owner == DISTRIBUTED_OWNER]
+        if meta_ports:
+            entry["dst"]["metadata_port_id"] = meta_ports[0].id
+        dst_by_cidr = {match_mod.norm_cidr(s.cidr): s for s in m.dst_subnets}
+        for s in v4:
+            ch = choices[s.id]
+            sl = label(s.name, s.id)
+            if ch.ip is None:
+                issues.append(Issue("ERROR", f"no assignable address for metadata port in {s.cidr}", network=nl,
+                                    subnet=sl))
+            elif ch.ip != ch.first:
+                issues.append(Issue("WARN", f"metadata IP {ch.ip} is not {ch.first}: {ch.why_not_first}", network=nl,
+                                    subnet=sl))
+            sattrs, stags = attrs_mod.subnet_attrs(s, None, dp.id if dp else None, ch.ip or "", exts)
+            se = {
+                "src_id": s.id, "name": s.name, "cidr": match_mod.norm_cidr(s.cidr), "gateway_ip": s.gateway_ip,
+                "enable_dhcp": s.enable_dhcp, "pools_src": list(s.allocation_pools or []),
+                "metadata_ip": ch.ip, "why_not_first": ch.why_not_first, "dst_id": None,
+                "metadata_ip_actual": None, "dst_pools": None, "step": "pending",
+                "attrs": sattrs, "tags": stags,
+            }
+            ds = dst_by_cidr.get(match_mod.norm_cidr(s.cidr))
+            if ds is not None:
+                se["dst_id"] = ds.id
+                se["dst_pools"] = list(ds.allocation_pools or [])
+                actual = [f["ip_address"] for p in meta_ports for f in p.fixed_ips if f["subnet_id"] == ds.id]
+                se["metadata_ip_actual"] = actual[0] if actual else None
+                if m.action == "skip":
+                    se["step"] = "existing"
+                    if se["metadata_ip_actual"] != ch.ip or se["dst_pools"] != single_pool(ch.ip):
+                        issues.append(Issue(
+                            "WARN", f"existing dest subnet {ds.id}: metadata IP {se['metadata_ip_actual'] or '-'}, "
+                                    f"pool [{pools_text(se['dst_pools'])}] (rule wants {ch.ip}, pool [{ch.ip}]); "
+                                    "not changed", network=nl, subnet=sl))
+            entry["subnets"].append(se)
+        if net.mtu:
+            low = [d for d in physnet_nets if d.mtu and d.mtu < net.mtu and (m.dst is None or d.id != m.dst.id)
+                   and d.network_type in ("vlan", "flat")]
+            if low and m.action == "create":
+                d = min(low, key=lambda x: x.mtu)
+                issues.append(Issue("WARN", f"dest network {label(d.name, d.id)} on {dst_physnet} has mtu {d.mtu} < "
+                                            f"source mtu {net.mtu}: dest may reject it", network=nl))
+        entries.append(entry)
+
+    issues.extend(quota_issues(dst_ops, entries))
+    return entries, issues, extra_rows
+
+
+def quota_issues(dst_ops, entries: list[dict]) -> list[Issue]:
+    """P12: dest quota (network/subnet/port) >= what will be created."""
+    need: dict[str, dict[str, int]] = {}
+    for e in entries:
+        if e["action"] != "create" or not e["dst"]["project_id"]:
+            continue
+        n = need.setdefault(e["dst"]["project_id"], {"network": 0, "subnet": 0, "port": 0})
+        n["network"] += 1
+        n["subnet"] += len(e["subnets"])
+        n["port"] += 1  # OVN metadata port
+    out = []
+    for pid, n in need.items():
+        try:
+            q = dst_ops.quota_details(pid)
+        except Exception as exc:  # noqa: BLE001 - informational
+            out.append(Issue("WARN", f"cannot read dest quota of project {pid}: {exc}"))
+            continue
+        for res, count in n.items():
+            d = q.get(res) or {}
+            limit, used = d.get("limit"), d.get("used") or 0
+            if limit is None or limit < 0:
+                continue
+            if used + count > limit:
+                out.append(Issue("WARN", f"dest quota {res} of project {pid}: used {used} + {count} to create > "
+                                         f"limit {limit}"))
+    return out
