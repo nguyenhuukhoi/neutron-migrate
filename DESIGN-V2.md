@@ -1,7 +1,7 @@
 # DESIGN v2 — `dhcp-move` (dời IP port DHCP Neutron về cuối subnet + ép dhcp-agent dựng lại)
 
 - Ngày: 2026-11-20 (cập nhật lần 2: **IPv4 only**, nạp cred từ rc file, gói chung với `net-sync`) · Người thiết kế: Fable 5 (high) · Trạng thái: **thiết kế, chưa code** (Opus code trên nhánh `feature/v2-agent-resync`).
-- Baseline: `change_dhcp_ip.py` @ `6e54351` (`main`). Review: [REVIEW.md](REVIEW.md). Sketch thuật toán: [review-experiments/exp_format3.py](review-experiments/exp_format3.py). Bước 2 (sync network sang cloud OVN): [DESIGN-NETSYNC.md](DESIGN-NETSYNC.md).
+- Baseline tham chiếu: `change_dhcp_ip.py` @ `6e54351` (chỉ còn trong lịch sử `main`; **v2 là bản viết mới hoàn toàn, không phụ thuộc/không tương thích bản cũ** — user chốt 20/11). Review: [REVIEW.md](REVIEW.md). Sketch thuật toán: [review-experiments/exp_format3.py](review-experiments/exp_format3.py). Bước 2 (sync network sang cloud OVN): [DESIGN-NETSYNC.md](DESIGN-NETSYNC.md).
 - Mục tiêu tổng (user chốt 20/11): **Bước 1** = tool này chạy trên cloud NGUỒN (ML2/OVS + neutron-dhcp-agent) dời mọi port DHCP về IP cuối/gần cuối subnet. **Bước 2** = `net-sync` tạo network/subnet tương ứng trên cloud ĐÍCH (ML2/OVN, distributed FIP) cùng VLAN, cùng L2 vật lý.
 - Môi trường đích của bước 1: OpenStack 2026.1 kolla-ansible, **ML2/OVS + neutron-dhcp-agent (dnsmasq)**, cred admin. Không OVN, không routed network (segment). **Chỉ IPv4** (IPv6 → §17 future).
 - Nguồn trích dẫn: `neutron` = neutron stable/2026.1 (`6bdc1a4`), `nlib` = neutron-lib 5.2.0, `sdk` = openstacksdk 4.24.0 (`openstack/`). Dạng `file:line`.
@@ -19,7 +19,7 @@
 | D6 | Chạy lại đúng lệnh → tự tiếp tục transaction dở; rollback thủ công `--rollback JOURNAL -y` và cũng remove/add; `--dry-run`/`-y` bắt buộc | §3.4, §7, §10 |
 | D7 (mới) | **IPv4 only**; subnet IPv6 (mọi mode) bị bỏ qua với WARN, không chặn run | §5, §6 F11, §17 |
 | D8 (mới) | Cred từ **rc file** (`--src-rc FILE`), không dùng clouds.yaml; không có `--src-rc` → đọc `OS_*` từ env | §10, §12 |
-| D9 (mới) | Một package, hai subcommand `dhcp-move` (tool này) và `net-sync` (bước 2) dùng chung rc/journal/display/ipplan | §13 |
+| D9 (mới) | Một package, hai subcommand `dhcp-move` (tool này) và `net-sync` (bước 2) dùng chung rc/journal/display/ipplan; **không wrapper tên cũ, không đọc journal v1, không giữ cờ/hành vi cũ** | §13 |
 
 ## 1. Hành vi Neutron / SDK làm nền (đã đối chiếu source)
 
@@ -264,7 +264,7 @@ Chạy ở cả `--dry-run` và `-y`; ERROR → exit 3, không ghi gì.
 |---|---|
 | Ghi file | `os.open(tmp, O_WRONLY|O_CREAT|O_EXCL, 0o600)` → fsync → `os.replace` (L1); **không bao giờ** ghi password |
 | Tên | `dhcp-move-<transaction_id>.json` trong `--journal-dir` (áp dụng cả rollback, L6) |
-| Journal v1 (`schema: 1`) | **rollback được, có WARN**: `agent` suy từ `device_id` hiện tại; v1 `applied` = dnsmasq chưa đổi (C1) → vẫn remove/add |
+| Journal v1 (`schema: 1`) | **không đọc** (`schema != 2` → exit 2 "unsupported journal schema"); bản cũ không còn trên nhánh feature |
 | Đọc journal trước khi connect | validate schema/path trước → M7 |
 
 ## 8. Race 409 khi apply (M4)
@@ -299,18 +299,18 @@ FAILED at port 2/4  network=net-two-agents (4444…)  subnet=sub2 (2222…)  por
 
 ## 10. CLI, exit code
 
-`neutron-migrate dhcp-move [options]` (alias giữ tên cũ: `change_dhcp_ip.py` = wrapper gọi `dhcp-move`).
+`neutron-migrate dhcp-move [options]` — CLI mới duy nhất (không wrapper, không cờ tương thích).
 
 | Flag | Mặc định | Ý nghĩa |
 |---|---|---|
-| `--dry-run` / `-y` (bắt buộc 1) | — | như v1 |
-| `--src-rc FILE` | (env `OS_*`) | rc file cloud nguồn (§12); **bỏ `--cloud`** |
-| `--project…`, `--network…`, `--journal-dir` | như v1 (`./journals`) | **bỏ `--ip-version`** (chỉ v4) |
+| `--dry-run` / `-y` (bắt buộc 1) | — | preview / apply |
+| `--src-rc FILE` | (env `OS_*`) | rc file cloud nguồn (§12) |
+| `--project NAME|ID` (lặp), `--network NAME|ID` (lặp), `--journal-dir DIR` | — / `./journals` | chọn network nguồn; chỉ IPv4 |
 | `--exclude IP\|CIDR\|A-B` (lặp) | ∅ | D2/M8 |
 | `--pause SECONDS` | 5 | nghỉ giữa 2 port |
 | `--agent-timeout SECONDS` | 120 | §4.1 |
 | `--verify-cmd TEMPLATE`, `--verify-timeout` | none / 30 | §4.2 |
-| `--rollback JOURNAL` | — | không kết hợp filter; đọc journal trước khi connect |
+| `--rollback JOURNAL` | — | không kết hợp filter; đọc journal trước khi connect; chỉ `schema: 2` |
 | `--no-resume` | off | ép transaction mới (vẫn chặn nếu network trùng) |
 
 | Exit | Nghĩa |
@@ -355,16 +355,16 @@ Mẫu: `IMPACT net-a/sub-v4-a: 37 VM ports; subnet isolated -> metadata route & 
 |---|---|---|
 | `cli.py` | `main(argv)`: subparsers `dhcp-move`, `net-sync` | cả hai |
 | `rc.py` | `load_rc(path) -> RcCreds`, `creds_from_env()`, `connect(creds)` | cả hai |
-| `journal.py` | `Journal.load/new/save`, `find_resumable(dir, tool, selection)`, `Lock`, `upgrade_v1` | cả hai |
+| `journal.py` | `Journal.load/new/save` (chỉ schema 2), `find_resumable(dir, tool, selection)`, `Lock` | cả hai |
 | `display.py` | `table`, `print_issues`, `print_failed`, `redact` | cả hai |
 | `ipplan.py` | `last_usable`, `first_usable`, `build_occupied(ports, subnets, exclude, cloud)`, `merge_runs`, `pick` (walk-down), `pick_up` (walk-up, net-sync), `why_not_last`, `why_not_first`, `parse_exclude` | cả hai |
 | `neutron_ops.py` | `NeutronOps(conn)` wrapper mọi gọi SDK (agents, hosting, ports_of, subnets_of, update_fixed_ips, remove/add agent, create/delete network/subnet, set_tags, find_extension) | cả hai |
 | `dhcpmove/{selection,inventory,preflight,planner,engine,verify}.py` | như bản trước | dhcp-move |
 | `netsync/…` | [DESIGN-NETSYNC.md](DESIGN-NETSYNC.md) §2 | net-sync |
-| `tests/fake_cloud.py` | `FakeCloud` (ports/subnets/networks/agents/bindings/extensions/tags; giả lập reserve/adopt/ACTIVE, 409, scheduler re-add, agent thứ 3, stale reserved; OVN metadata port auto-create) | cả hai |
-| `change_dhcp_ip.py` (root) | wrapper `sys.exit(cli.main(['dhcp-move', *argv]))` | tương thích |
+| `tests/fake_cloud.py` | `FakeCloud` (ports/subnets/networks/agents/bindings/extensions/tags; giả lập reserve/adopt/ACTIVE, 409, scheduler re-add, agent thứ 3, stale reserved; OVN metadata port auto-create + IPAM pool) | cả hai |
+| `pyproject.toml` | entry point `neutron-migrate = neutron_migrate.cli:main` | |
 
-Lý do một package: cùng quy tắc chọn IP cuối (ipplan), cùng journal/resume/rollback/lock, cùng display, cùng rc; hai subcommand vì hai cloud/hai đối tượng (port vs network) và lịch chạy khác nhau.
+Lý do một package: cùng quy tắc chọn IP (ipplan: walk-down cho DHCP, walk-up cho metadata), cùng journal/resume/rollback/lock, cùng display, cùng rc; hai subcommand vì hai cloud/hai đối tượng (port vs network). File `change_dhcp_ip.py` cũ bị gỡ khỏi nhánh feature (còn trong lịch sử `main`); không có lớp tương thích.
 
 ### 13.2 Unit test (pytest, không chạm cloud)
 
@@ -386,7 +386,7 @@ Lý do một package: cùng quy tắc chọn IP cuối (ipplan), cùng journal/r
 | `test_verify_requires_device_id_host_status_fixed_ips_hosting_no_reserved` · `test_verify_timeout_marks_error_exit_4` · `test_verify_cmd_template_and_failure` · `test_gap_seconds_recorded` | | §4 |
 | `test_resume_same_selection_continues_from_each_step` · `test_resume_refuses_other_selection_same_network` · `test_resume_detects_adoption_by_other_agent` · `test_lock_prevents_concurrent_run` · `test_resume_selection_includes_cloud_identity` | | D6 |
 | `test_conflict_409_replans_once_then_fails` | | M4 |
-| `test_rollback_reverse_order_and_cycles_agent` · `test_rollback_preview_uses_live_current_ip` · `test_rollback_reads_journal_before_connect` · `test_rollback_v1_journal_warns_and_derives_agent` | | D6, M6, M7 |
+| `test_rollback_reverse_order_and_cycles_agent` · `test_rollback_preview_uses_live_current_ip` · `test_rollback_reads_journal_before_connect` · `test_rollback_rejects_schema_1_exit_2` | | D6, M6, M7, D9 |
 | `test_journal_tmp_created_0600` · `test_journal_dir_used_for_rollback_relative_path` · `test_journal_never_contains_password` | | L1, L6, D8 |
 | `test_plan_table_two_ips_same_subnet_two_rows` · `test_plan_table_full_uuid_no_truncation` · `test_preflight_table_ips_as_list` · `test_skip_line_printed_for_noop` · `test_failed_block_fields` · `test_all_output_single_stream_order` | | D4, L3, L4 |
 | `test_impact_warning_isolated_subnet_and_dns` | | H3 |
@@ -434,20 +434,20 @@ Lab: `lab-ovsdhcp-1` (203.0.113.211) + `lab-ovsdhcp-2` (203.0.113.213) từ [Lab
 | D1 / D2 | §5.1 | `test_last_usable_v4_24_is_254`, `test_pick_skips_*` |
 | D4 | §9 | `test_plan_table_full_uuid_no_truncation`, `test_preflight_table_ips_as_list`, `test_failed_block_fields`, `test_all_output_single_stream_order` |
 | D5-a / D5-b / D5-c | §6 F7 / §1.2, §3.2 P3, §3.4 / §4.1, §6 F10 | `test_preflight_refuses_stale_reserved_port` / `test_add_409_same_agent_treated_as_success`, `test_third_agent_adopts_reserved_port_fails_before_add`, `test_resume_detects_adoption_by_other_agent` / `test_gap_seconds_recorded` |
-| D6 | §3.4, §7 | `test_resume_*`, `test_lock_prevents_concurrent_run`, `test_rollback_reverse_order_and_cycles_agent`, `test_rollback_v1_journal_warns_and_derives_agent` |
+| D6 | §3.4, §7 | `test_resume_*`, `test_lock_prevents_concurrent_run`, `test_rollback_reverse_order_and_cycles_agent` |
 | D7 | §5.1, §6 F11, §17 | `test_ipv6_subnet_skipped_with_warning_not_error` |
 | D8 | §12 | `test_rc_*`, `test_connect_called_with_explicit_auth_no_yaml_no_env`, `test_journal_never_contains_password` |
-| D9 | §13.1 | (cấu trúc) |
+| D9 | §13.1 | `test_rollback_rejects_schema_1_exit_2` |
 | §3.1 / §1.3 CAS / §4.2 / F5-F6 | | `test_apply_writes_ip_updated_before_update_call` / `test_apply_uses_if_revision` / `test_verify_cmd_template_and_failure` / `test_preflight_refuses_network_admin_down`, `_routed_network` |
 
-## 16. Điểm cần user xác nhận (nhỏ, không chặn code)
+## 16. Trạng thái phê duyệt (20/11)
 
-| # | Điểm | Mặc định trong thiết kế |
+| # | Điểm | Kết luận |
 |---|---|---|
-| Q1 | Agent hosting network nhưng không có port DHCP (F8) | WARN, bỏ qua agent đó |
-| Q2 | Routed network (segment) | ERROR, ngoài phạm vi |
-| Q3 | Journal v1 rollback bằng v2 | cho phép, WARN |
-| Q4 | Tên lệnh `neutron-migrate dhcp-move` + wrapper `change_dhcp_ip.py` | giữ cả hai |
+| Q1 | Agent hosting network nhưng không có port DHCP (F8) | **đã duyệt**: WARN, bỏ qua agent đó |
+| Q2 | Routed network (segment) | **đã duyệt**: ERROR |
+| Q3 | Journal v1 rollback bằng v2 | **bác**: không đọc journal v1 (D9) |
+| Q4 | Tên lệnh | **chỉ** `neutron-migrate dhcp-move`; không wrapper `change_dhcp_ip.py` (D9) |
 
 ## 17. Future — IPv6 (ngoài phạm vi v2, giữ lại kết quả nghiên cứu)
 
