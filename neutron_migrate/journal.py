@@ -20,6 +20,11 @@ from neutron_migrate import __version__
 from neutron_migrate.errors import UsageError
 
 SCHEMA = 2
+REQUIRED_TOP = ("schema", "tool", "transaction_id", "created_at", "status", "selection")
+REQUIRED_BY_TOOL = {
+    "dhcp-move": ("ports", ("network_id", "port_id", "agent", "before", "after", "apply", "rollback")),
+    "net-sync": ("networks", ("src", "dst", "action", "subnets", "apply", "rollback")),
+}
 INCOMPLETE_APPLY = ("in_progress", "apply_incomplete")
 INCOMPLETE_ANY = ("in_progress", "apply_incomplete", "rollback_incomplete")
 
@@ -100,6 +105,7 @@ class Journal:
             raise UsageError(f"unsupported journal schema {schema!r} in {path} (only schema {SCHEMA})")
         if tool and data.get("tool") != tool:
             raise UsageError(f"journal {path} belongs to tool {data.get('tool')!r}, not {tool!r}")
+        validate(path, data)
         return cls(path, data, clock)
 
     # ------------------------------------------------------------------ helpers
@@ -117,6 +123,28 @@ class Journal:
     def save(self) -> None:
         self.data["updated_at"] = iso(self._clock())
         atomic_write_json(self.path, self.data)
+
+
+def validate(path: str, data: dict) -> None:
+    """Required keys of a schema-2 journal; anything missing is exit 2 with the key names."""
+    missing = [k for k in REQUIRED_TOP if k not in data]
+    spec = REQUIRED_BY_TOOL.get(data.get("tool"))
+    if spec is None:
+        raise UsageError(f"journal {path}: unknown tool {data.get('tool')!r}")
+    list_key, entry_keys = spec
+    items = data.get(list_key)
+    if not isinstance(items, list):
+        missing.append(f"{list_key} (list)")
+        items = []
+    if not isinstance(data.get("selection", {}), dict):
+        missing.append("selection (object)")
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            missing.append(f"{list_key}[{i}] (object)")
+            continue
+        missing += [f"{list_key}[{i}].{k}" for k in entry_keys if k not in item]
+    if missing:
+        raise UsageError(f"journal {path} is missing required key(s): {', '.join(missing)}")
 
 
 def _selection_networks(selection: dict) -> set[str]:

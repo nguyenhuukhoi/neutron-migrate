@@ -185,8 +185,14 @@ def load_rc(
         k = key.decode("utf-8", "replace").strip()
         if k.startswith("OS_"):
             values[k] = val.decode("utf-8", "replace")
+    for key in SECRET_KEYS:  # known before any message is built, so stderr can be scrubbed
+        display.register_secret(values.get(key))
+    display.register_secret(env.get("OS_PASSWORD"))
+    stderr = display.redact(proc.stderr.decode("utf-8", "replace").strip()) or "(no stderr)"
+    if proc.returncode != 0:
+        raise UsageError(f"bash exited {proc.returncode} while sourcing rc file {path}: {stderr}")
     if not values:
-        raise UsageError(f"rc file {path} exported no OS_* variables (bash exit {proc.returncode})")
+        raise UsageError(f"rc file {path} exported no OS_* variables; bash stderr: {stderr}")
 
     if not values.get("OS_PASSWORD") and env.get("OS_PASSWORD"):
         values["OS_PASSWORD"] = env["OS_PASSWORD"]

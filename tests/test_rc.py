@@ -181,3 +181,17 @@ def test_connect_called_with_explicit_auth_no_yaml_no_env(monkeypatch):
     region = openstack.config.get_cloud_region(**kw)
     assert region.config["auth"]["auth_url"] == "https://good:5000/v3"
     assert region.region_name == "R1"
+
+
+def test_rc_bash_error_includes_redacted_stderr(tmp_path):
+    bash = real_bash(tmp_path)
+    path = write(tmp_path, "export OS_AUTH_URL=http://x\necho \"cannot reach vault for pw-from-env-77\" >&2\nexit 4\n")
+    with pytest.raises(UsageError) as ei:
+        rc.load_rc(path, environ={"PATH": os.environ.get("PATH", ""), "OS_PASSWORD": "pw-from-env-77"}, bash=bash)
+    msg = str(ei.value)
+    assert ei.value.exit_code == 2
+    assert "bash exited 4" in msg and "cannot reach vault for ***" in msg and "pw-from-env-77" not in msg
+    empty = write(tmp_path, "echo only-stderr >&2\n", name="empty.sh")
+    with pytest.raises(UsageError) as ei:
+        rc.load_rc(empty, environ={"PATH": os.environ.get("PATH", "")}, bash=bash)
+    assert "exported no OS_* variables; bash stderr: only-stderr" in str(ei.value)

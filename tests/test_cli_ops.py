@@ -164,3 +164,41 @@ def test_redact_and_issue_table():
     assert display.redact("x hunter2 y") == "x *** y"
     lines = display.format_table(("A", "LAST"), [("1", "very long last column " * 3)])
     assert lines[2].endswith("column")
+
+
+def test_read_calls_retry_transient_errors_writes_do_not():
+    from keystoneauth1 import exceptions as ks_exc
+
+    conn = _conn()
+    sleeps = []
+    ops = NeutronOps(conn, sleep=sleeps.append)
+    port = mock.Mock(id="p", network_id="n", device_owner="network:dhcp", device_id="d",
+                     binding_host_id="h", status="ACTIVE", fixed_ips=[], allowed_address_pairs=[],
+                     revision_number=3, project_id="pr")
+    port.name = ""  # 'name' is special in the Mock constructor
+    err503 = exceptions.HttpException(message="503", response=_resp(503))
+    conn.network.get_port.side_effect = [err503, err503, port]
+    assert ops.get_port("p").revision_number == 3
+    assert conn.network.get_port.call_count == 3 and sleeps == [1, 2]
+    # gives up after 3 retries (4 attempts)
+    conn.network.get_port.side_effect = [err503] * 4
+    with pytest.raises(exceptions.HttpException):
+        ops.get_port("p")
+    assert conn.network.get_port.call_count == 3 + 4
+    # connection errors are transient too
+    conn.network.agents.side_effect = [ks_exc.ConnectFailure("refused"), []]
+    assert ops.agents("DHCP agent") == []
+    # 4xx is not retried
+    conn.network.networks.side_effect = exceptions.ForbiddenException(message="403", response=_resp(403))
+    with pytest.raises(exceptions.ForbiddenException):
+        ops.networks(project_id="x")
+    assert conn.network.networks.call_count == 1
+    # writes are never retried
+    conn.network.update_port.side_effect = err503
+    with pytest.raises(exceptions.HttpException):
+        ops.update_fixed_ips("p", [], 3)
+    assert conn.network.update_port.call_count == 1
+    conn.network.post.return_value = _resp(503, b"{}")
+    with pytest.raises(exceptions.HttpException):
+        ops.add_agent("a", "n")
+    assert conn.network.post.call_count == 1

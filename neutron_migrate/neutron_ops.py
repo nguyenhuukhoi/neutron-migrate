@@ -13,14 +13,43 @@ itself and runs ``exceptions.raise_from_response``.
 
 from __future__ import annotations
 
+import functools
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
+import requests
+from keystoneauth1 import exceptions as ks_exceptions
 from openstack import exceptions
 
 DHCP_AGENT_TYPE = "DHCP agent"
 OVN_CONTROLLER_AGENT_TYPE = "OVN Controller agent"
 RESERVED_DHCP_PORT = "reserved_dhcp_port"
+READ_RETRIES = 3  # extra attempts for GET/list calls on 5xx or connection errors; writes are never retried
+
+
+def transient(exc: BaseException) -> bool:
+    if isinstance(exc, exceptions.HttpException):
+        code = getattr(exc, "status_code", None)
+        return isinstance(code, int) and code >= 500
+    return isinstance(exc, (ks_exceptions.ConnectionError, requests.ConnectionError, requests.Timeout))
+
+
+def read_retry(fn):
+    """Retry an idempotent read up to READ_RETRIES times (backoff 1, 2, 4 s) on transient errors."""
+
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        for attempt in range(READ_RETRIES + 1):
+            try:
+                return fn(self, *args, **kwargs)
+            except Exception as exc:  # noqa: BLE001 - filtered by transient()
+                if attempt >= READ_RETRIES or not transient(exc):
+                    raise
+                self._sleep(2 ** attempt)
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    return wrapper
 
 
 # --------------------------------------------------------------------- models
@@ -154,29 +183,35 @@ def _project(p) -> Project:
 class NeutronOps:
     """All SDK calls used by the tool (DESIGN-V2 §1.4, DESIGN-NETSYNC §1.2)."""
 
-    def __init__(self, conn: Any):
+    def __init__(self, conn: Any, sleep=time.sleep):
         self.conn = conn
         self._ext: set[str] | None = None
+        self._sleep = sleep
 
     # identity / auth
     def check_auth(self) -> None:
         self.conn.authorize()
 
+    @read_retry
     def current_project_id(self) -> str | None:
         return self.conn.current_project_id
 
+    @read_retry
     def find_project(self, name_or_id: str, domain_id: str | None = None) -> Project | None:
         query = {"domain_id": domain_id} if domain_id else {}
         p = self.conn.identity.find_project(name_or_id, ignore_missing=True, **query)
         return _project(p) if p else None
 
+    @read_retry
     def projects(self) -> list[Project]:
         return [_project(p) for p in self.conn.identity.projects()]
 
+    @read_retry
     def find_domain(self, name_or_id: str) -> tuple[str, str] | None:
         d = self.conn.identity.find_domain(name_or_id, ignore_missing=True)
         return (d.id, d.name) if d else None
 
+    @read_retry
     def get_domain_name(self, domain_id: str) -> str | None:
         try:
             return self.conn.identity.get_domain(domain_id).name
@@ -184,10 +219,12 @@ class NeutronOps:
             return None
 
     # agents
+    @read_retry
     def agents(self, agent_type: str | None = None) -> list[Agent]:
         query = {"agent_type": agent_type} if agent_type else {}
         return [_agent(a) for a in self.conn.network.agents(**query)]
 
+    @read_retry
     def hosting_agents(self, network_id: str) -> list[Agent]:
         return [_agent(a) for a in self.conn.network.network_hosting_dhcp_agents(network_id)]
 
@@ -200,9 +237,11 @@ class NeutronOps:
         exceptions.raise_from_response(resp)
 
     # networks
+    @read_retry
     def networks(self, **filters: Any) -> list[Network]:
         return [_network(n) for n in self.conn.network.networks(**filters)]
 
+    @read_retry
     def get_network(self, network_id: str) -> Network | None:
         try:
             return _network(self.conn.network.get_network(network_id))
@@ -216,12 +255,15 @@ class NeutronOps:
         self.conn.network.delete_network(network_id, ignore_missing=False)
 
     # subnets
+    @read_retry
     def subnets_of(self, network_id: str) -> list[Subnet]:
         return [_subnet(s) for s in self.conn.network.subnets(network_id=network_id)]
 
+    @read_retry
     def subnets(self, **filters: Any) -> list[Subnet]:
         return [_subnet(s) for s in self.conn.network.subnets(**filters)]
 
+    @read_retry
     def get_subnet(self, subnet_id: str) -> Subnet | None:
         try:
             return _subnet(self.conn.network.get_subnet(subnet_id))
@@ -235,6 +277,7 @@ class NeutronOps:
         self.conn.network.delete_subnet(subnet_id, ignore_missing=False)
 
     # ports
+    @read_retry
     def ports_of(self, network_id: str, device_owner: str | None = None,
                  device_id: str | None = None) -> list[Port]:
         query: dict[str, Any] = {"network_id": network_id}
@@ -244,6 +287,7 @@ class NeutronOps:
             query["device_id"] = device_id
         return [_port(p) for p in self.conn.network.ports(**query)]
 
+    @read_retry
     def get_port(self, port_id: str) -> Port | None:
         try:
             return _port(self.conn.network.get_port(port_id))
@@ -264,11 +308,13 @@ class NeutronOps:
             raise ValueError(kind)
         self.conn.network.set_tags(res, tags)
 
+    @read_retry
     def extension_aliases(self) -> set[str]:
         if self._ext is None:
             self._ext = {e.alias for e in self.conn.network.extensions()}
         return self._ext
 
+    @read_retry
     def quota_details(self, project_id: str) -> dict[str, dict]:
         q = self.conn.network.get_quota(project_id, details=True)
         return {"network": dict(q.networks or {}), "subnet": dict(q.subnets or {}), "port": dict(q.ports or {})}

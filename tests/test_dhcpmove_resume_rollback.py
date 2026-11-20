@@ -248,3 +248,19 @@ def test_resume_refuses_selection_not_covering_journal(h, capsys):
     # a superset selection (or a different order) resumes it
     assert h.dhcp("--network", "net-b", "--network", "net-a", "-y") == 0
     assert "RESUMING journal" in capsys.readouterr().out
+
+
+def test_journal_load_missing_keys_exit_2(h, capsys, tmp_path):
+    p = tmp_path / "dhcp-move-broken.json"
+    base = {"schema": 2, "tool": "dhcp-move", "transaction_id": "t", "created_at": "x", "status": "applied",
+            "selection": {}}
+    p.write_text(json.dumps(base))
+    assert h.dhcp("--rollback", str(p), "-y") == 2
+    assert "missing required key(s): ports (list)" in capsys.readouterr().out
+    p.write_text(json.dumps(dict(base, ports=[{"network_id": "n", "port_id": "p"}])))
+    assert h.dhcp("--rollback", str(p), "-y") == 2
+    assert "ports[0].agent, ports[0].before" in capsys.readouterr().out
+    q = tmp_path / "net-sync-broken.json"
+    q.write_text(json.dumps(dict(base, tool="net-sync", networks=[{"src": {}}])))
+    assert h.run("net-sync", "--dst-rc", "dst.rc", "--rollback", str(q), "-y") == 2
+    assert "networks[0].dst" in capsys.readouterr().out
