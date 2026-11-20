@@ -300,8 +300,7 @@ class FakeCloud:
                     port_security_enabled=attrs.get("is_port_security_enabled", True),
                     description=attrs.get("description", ""), tags=list(attrs.get("tags") or []),
                     vlan_transparent=attrs.get("is_vlan_transparent"), dns_domain=attrs.get("dns_domain"),
-)
-        n.created_at = iso(self.clock.time())
+                    created_at=iso(self.clock.time()))
         self.networks_[n.id] = n
         self.bindings[n.id] = []
         if self.ovn:
