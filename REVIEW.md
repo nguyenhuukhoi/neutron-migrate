@@ -3,7 +3,7 @@
 - Ngày: 2026-11-20
 - Môi trường đích: OpenStack 2026.1, kolla-ansible, **ML2/OVS + neutron-dhcp-agent (dnsmasq)** — không phải OVN.
 - Người review: Fable 5 (high), đối chiếu source neutron `stable/2026.1`, neutron-lib 5.2.0, openstacksdk 4.24.0.
-- File được review (bản chụp, không sửa): [change_dhcp_ip.reviewed.py](change_dhcp_ip.reviewed.py)
+- File được review (bản chụp, không sửa): `change_dhcp_ip.py` ở commit baseline `6e54351` (nhánh `main`)
 - Thí nghiệm local (fake conn, không chạm cloud): [review-experiments/](review-experiments/)
 - Trạng thái: **review xong, chưa code**. Chờ user chốt thiết kế → viết design md → Opus code trên nhánh mới.
 
