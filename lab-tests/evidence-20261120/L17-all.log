@@ -1,0 +1,33 @@
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=dry-run
+
+PLAN
+PROJECT  NETWORK          SUBNET                PORT                                  AGENT          CURRENT IP   TARGET IP     WHY NOT LAST IP
+-------  ---------------  --------------------  ------------------------------------  -------------  -----------  ------------  ----------------------------------------------------------------------------------
+admin    dhcp-test-net    dhcp-test-subnet      63040371-87b2-4499-bd0f-395ee28f8ce1  lab-ovsdhcp-1  10.50.0.11   10.50.0.254   -
+admin    dhcp-test-net    dhcp-test-subnet      0f1e3194-3666-4b0f-9965-686bacbe819f  lab-ovsdhcp-2  10.50.0.10   10.50.0.253   10.50.0.254: taken by DHCP port 63040371-87b2-4499-bd0f-395ee28f8ce1 in this plan
+admin    dhcp-test-net6   dhcp-test-subnet6-v4  569d48a9-2762-4758-aba4-de0cc754e3a8  lab-ovsdhcp-1  10.51.0.254  (no change)   -
+admin    dhcp-test-net6   dhcp-test-subnet6-v4  192a1c5d-0176-46d5-9d2c-a1a7aa6091fc  lab-ovsdhcp-2  10.51.0.253  (no change)   10.51.0.254: used by port 569d48a9-2762-4758-aba4-de0cc754e3a8 (network:dhcp)
+admin    dhcp-test-slaac  dhcp-test-slaac-v4    ebf5b39c-f18d-4456-9882-20ac4160b66f  lab-ovsdhcp-1  10.52.0.11   10.52.0.254   -
+admin    dhcp-test-slaac  dhcp-test-slaac-v4    3341579b-4052-4b50-925f-b92acdccb2d7  lab-ovsdhcp-2  10.52.0.10   10.52.0.253   10.52.0.254: taken by DHCP port ebf5b39c-f18d-4456-9882-20ac4160b66f in this plan
+admin    rules-a          rules-a-sub           55980527-a82b-48f0-868a-8458469f74f3  lab-ovsdhcp-1  10.60.0.2    10.60.0.253   10.60.0.254: gateway
+admin    rules-a          rules-a-sub           06db7b4e-05de-48e6-ba52-fecaa5ac323d  lab-ovsdhcp-2  10.60.0.3    10.60.0.252   10.60.0.254: gateway
+admin    rules-b          rules-b-sub           27a087da-ad01-43cd-bb40-e2f682580edd  lab-ovsdhcp-1  10.60.1.2    10.60.1.253   10.60.1.254: allowed_address_pair of port p-aap
+admin    rules-b          rules-b-sub           c95c90f7-4618-4a30-ab2e-078cb94a000c  lab-ovsdhcp-2  10.60.1.3    10.60.1.252   10.60.1.254: allowed_address_pair of port p-aap
+admin    vlan100-net      vlan100-subnet        1645beea-dbe2-40ea-8d25-5042d2c996b6  lab-ovsdhcp-1  10.100.0.2   10.100.0.254  -
+admin    vlan100-net      vlan100-subnet        0e8c6933-f8ec-4446-bd34-9db5b209cef8  lab-ovsdhcp-2  10.100.0.3   10.100.0.253  10.100.0.254: taken by DHCP port 1645beea-dbe2-40ea-8d25-5042d2c996b6 in this plan
+PLAN: 10 ports to change, 2 skipped, 3 warnings
+
+PREFLIGHT
+LEVEL  NETWORK          SUBNET             PORT  REASON
+-----  ---------------  -----------------  ----  -------------------------------------------------------------------------------------
+WARN   dhcp-test-net6   dhcp-test-subnet6  -     IPv6 out of scope: subnet fd50::/64 skipped, its DHCP IPs stay
+WARN   dhcp-test-slaac  dhcp-test-slaac6   -     IPv6 out of scope: subnet fd52::/64 skipped, its DHCP IPs stay
+WARN   vlan100-net      -                  -     provider vlan network: physical devices may use the top addresses; consider --exclude
+
+IMPACT dhcp-test-net/dhcp-test-subnet: 2 VM ports; router on gateway -> metadata route only if force_metadata (unknown, check dhcp_agent.ini); no dns_nameservers and 2 DHCP ports -> VMs use DHCP IPs as DNS; DNS/metadata/server-id may point to old DHCP IP until lease renew (T1 = lease/2, default 86400 s => up to 12 h; REBIND at T2 reaches new server; dhcp_lease_duration unknown, check dhcp_agent.ini). Run off-hours; on VMs: dhclient -r && dhclient.
+IMPACT dhcp-test-slaac/dhcp-test-slaac-v4: 0 VM ports; router on gateway -> metadata route only if force_metadata (unknown, check dhcp_agent.ini); no dns_nameservers and 2 DHCP ports -> VMs use DHCP IPs as DNS; DNS/metadata/server-id may point to old DHCP IP until lease renew (T1 = lease/2, default 86400 s => up to 12 h; REBIND at T2 reaches new server; dhcp_lease_duration unknown, check dhcp_agent.ini). Run off-hours; on VMs: dhclient -r && dhclient.
+IMPACT rules-a/rules-a-sub: 0 VM ports; subnet isolated -> metadata route (169.254.169.254 via DHCP IP) if enable_isolated_metadata/force_metadata (unknown, check dhcp_agent.ini); no dns_nameservers and 2 DHCP ports -> VMs use DHCP IPs as DNS; DNS/metadata/server-id may point to old DHCP IP until lease renew (T1 = lease/2, default 86400 s => up to 12 h; REBIND at T2 reaches new server; dhcp_lease_duration unknown, check dhcp_agent.ini). Run off-hours; on VMs: dhclient -r && dhclient.
+IMPACT rules-b/rules-b-sub: 0 VM ports; subnet isolated -> metadata route (169.254.169.254 via DHCP IP) if enable_isolated_metadata/force_metadata (unknown, check dhcp_agent.ini); no dns_nameservers and 2 DHCP ports -> VMs use DHCP IPs as DNS; DNS/metadata/server-id may point to old DHCP IP until lease renew (T1 = lease/2, default 86400 s => up to 12 h; REBIND at T2 reaches new server; dhcp_lease_duration unknown, check dhcp_agent.ini). Run off-hours; on VMs: dhclient -r && dhclient.
+IMPACT vlan100-net/vlan100-subnet: 1 VM ports; subnet isolated -> metadata route (169.254.169.254 via DHCP IP) if enable_isolated_metadata/force_metadata (unknown, check dhcp_agent.ini); no dns_nameservers and 2 DHCP ports -> VMs use DHCP IPs as DNS; DNS/metadata/server-id may point to old DHCP IP until lease renew (T1 = lease/2, default 86400 s => up to 12 h; REBIND at T2 reaches new server; dhcp_lease_duration unknown, check dhcp_agent.ini). Run off-hours; on VMs: dhclient -r && dhclient.
+
+DRY-RUN: nothing changed. Apply with the same command and -y instead of --dry-run.

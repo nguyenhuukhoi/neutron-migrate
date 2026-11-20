@@ -1,0 +1,5 @@
+19:32:14.656 lab-ovsdhcp-2 ns=[tap0e8c6933-f8  169.254.169.254/32 10.100.0.3/24 ] dnsmasq_ctr=1 listen53=[10.100.0.3:53 ]
+19:32:53.820 lab-ovsdhcp-2 ns=[NONE] dnsmasq_ctr=1 listen53=[NONE]
+19:32:54.495 lab-ovsdhcp-2 ns=[NONE] dnsmasq_ctr=0 listen53=[NONE]
+19:32:58.005 lab-ovsdhcp-2 ns=[tap0e8c6933-f8  169.254.169.254/32 10.100.0.253/24 ] dnsmasq_ctr=0 listen53=[NONE]
+19:33:00.161 lab-ovsdhcp-2 ns=[tap0e8c6933-f8  169.254.169.254/32 10.100.0.253/24 ] dnsmasq_ctr=1 listen53=[10.100.0.253:53 ]

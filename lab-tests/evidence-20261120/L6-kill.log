@@ -1,0 +1,19 @@
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=apply
+
+PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  -----------  --------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    vlan100-net  vlan100-subnet  1645beea-dbe2-40ea-8d25-5042d2c996b6  lab-ovsdhcp-1  10.100.0.2  10.100.0.254  -
+admin    vlan100-net  vlan100-subnet  0e8c6933-f8ec-4446-bd34-9db5b209cef8  lab-ovsdhcp-2  10.100.0.3  10.100.0.253  10.100.0.254: taken by DHCP port 1645beea-dbe2-40ea-8d25-5042d2c996b6 in this plan
+PLAN: 2 ports to change, 0 skipped, 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT  REASON
+-----  -----------  ------  ----  -------------------------------------------------------------------------------------
+WARN   vlan100-net  -       -     provider vlan network: physical devices may use the top addresses; consider --exclude
+
+journal: ./journals/dhcp-move-2da54093-c760-463a-98cb-298de5e521af.json
+[1/2] net=vlan100-net (7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac) port=1645beea-dbe2-40ea-8d25-5042d2c996b6 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.100.0.2 -> 10.100.0.254  rev 24->25
+KILLED SIGKILL at 19:39:42.027 after line:   P1 fixed_ips 10.100.0.2 -> 10.100.0.254  rev 24->25
+command rc=-9

@@ -1,0 +1,55 @@
+# probe start iface=tap1645beea-db src=10.100.0.2 mac=fa:16:3e:13:b9:0d interval=1.0s wait=0.8s
+19:32:12.507 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:13.507 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:14.507 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:15.508 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:16.508 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.001s)
+19:32:17.508 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:18.508 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:19.509 OFFER sid=10.100.0.2/src=10.100.0.2(0.002s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:20.509 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:21.509 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:22.510 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:23.510 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.001s)
+19:32:24.510 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.001s)
+19:32:25.510 OFFER sid=10.100.0.2/src=10.100.0.2(0.0s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:26.511 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:27.511 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:28.511 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:29.512 OFFER sid=10.100.0.2/src=10.100.0.2(0.002s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:30.512 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:31.512 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:32.512 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:33.512 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:34.513 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.001s)
+19:32:35.513 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s) sid=10.100.0.3/src=169.254.169.254(0.002s)
+19:32:36.513 OFFER sid=10.100.0.2/src=10.100.0.2(0.004s) sid=10.100.0.3/src=169.254.169.254(0.004s)
+19:32:37 SEND-ERROR [Errno 101] Network is unreachable
+19:32:38 SEND-ERROR [Errno 101] Network is unreachable
+19:32:39 SEND-ERROR [Errno 101] Network is unreachable
+19:32:40 SEND-ERROR [Errno 101] Network is unreachable
+19:32:41 SEND-ERROR [Errno 101] Network is unreachable
+19:32:42 SEND-ERROR [Errno 101] Network is unreachable
+19:32:43 SEND-ERROR [Errno 101] Network is unreachable
+19:32:44 SEND-ERROR [Errno 101] Network is unreachable
+19:32:45 SEND-ERROR [Errno 101] Network is unreachable
+19:32:46 SEND-ERROR [Errno 101] Network is unreachable
+19:32:47 SEND-ERROR [Errno 101] Network is unreachable
+19:32:48 SEND-ERROR [Errno 101] Network is unreachable
+19:32:49 SEND-ERROR [Errno 101] Network is unreachable
+19:32:50 SEND-ERROR [Errno 101] Network is unreachable
+19:32:51 SEND-ERROR [Errno 101] Network is unreachable
+19:32:52 SEND-ERROR [Errno 101] Network is unreachable
+19:32:53 SEND-ERROR [Errno 101] Network is unreachable
+19:32:54 SEND-ERROR [Errno 101] Network is unreachable
+19:32:55 SEND-ERROR [Errno 101] Network is unreachable
+19:32:56 SEND-ERROR [Errno 101] Network is unreachable
+19:32:57 SEND-ERROR [Errno 101] Network is unreachable
+19:32:58 SEND-ERROR [Errno 101] Network is unreachable
+19:32:59 SEND-ERROR [Errno 101] Network is unreachable
+19:33:00 SEND-ERROR [Errno 101] Network is unreachable
+19:33:01 SEND-ERROR [Errno 101] Network is unreachable
+19:33:02 SEND-ERROR [Errno 101] Network is unreachable
+19:33:03 SEND-ERROR [Errno 101] Network is unreachable
+19:33:04 SEND-ERROR [Errno 101] Network is unreachable
+19:33:05 SEND-ERROR [Errno 101] Network is unreachable

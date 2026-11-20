@@ -1,0 +1,39 @@
+# probe start iface=tap1645beea-db src=10.100.0.2 mac=fa:16:3e:13:b9:0d interval=1.0s wait=0.8s
+19:53:58.102 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:53:59.102 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:00.102 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:01.102 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:02.103 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:03.103 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:04.103 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:05.104 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:06.104 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:07.104 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:08.104 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:09.105 OFFER sid=10.100.0.2/src=10.100.0.2(0.002s)
+19:54:10.105 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+19:54:11.105 OFFER sid=10.100.0.2/src=10.100.0.2(0.001s)
+Traceback (most recent call last):
+  File "/root/dhcp-probe.py", line 101, in <module>
+    data, _ = r.recvfrom(4096)
+              ^^^^^^^^^^^^^^^^
+OSError: [Errno 100] Network is down
+19:54:12.670 PROBE-RESTART (netns or tap missing)
+19:54:13.193 PROBE-RESTART (netns or tap missing)
+19:54:13.719 PROBE-RESTART (netns or tap missing)
+19:54:14.240 PROBE-RESTART (netns or tap missing)
+19:54:14.756 PROBE-RESTART (netns or tap missing)
+19:54:15.271 PROBE-RESTART (netns or tap missing)
+19:54:15.804 PROBE-RESTART (netns or tap missing)
+19:54:16.329 PROBE-RESTART (netns or tap missing)
+19:54:16.852 PROBE-RESTART (netns or tap missing)
+# probe start iface=tap1645beea-db src= mac=fa:16:3e:13:b9:0d interval=1.0s wait=0.8s
+19:54:17.467 NO-OFFER
+19:54:18.467 NO-OFFER
+19:54:19.467 NO-OFFER
+19:54:20.467 OFFER sid=10.100.0.254/src=169.254.169.254(0.003s)
+19:54:21.467 OFFER sid=10.100.0.254/src=169.254.169.254(0.001s)
+19:54:22.468 OFFER sid=10.100.0.254/src=169.254.169.254(0.001s)
+19:54:23.468 OFFER sid=10.100.0.254/src=169.254.169.254(0.001s)
+19:54:24.468 OFFER sid=10.100.0.254/src=169.254.169.254(0.001s)
+19:54:25.468 OFFER sid=10.100.0.254/src=169.254.169.254(0.001s)

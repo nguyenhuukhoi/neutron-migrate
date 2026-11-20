@@ -1,0 +1,25 @@
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION  SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP  WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------  --------------  -------------  ----  -----------------------  ------------  -----------  ----------------
+proj-a -> proj-a-dst        vlan101-net  101   1400  create  vlan101-subnet  10.101.0.0/24  yes   10.101.0.2-10.101.0.200  [10.101.0.4]  10.101.0.4   -
+PLAN: 1 networks to create, 0 matched (skip), 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET          REASON
+-----  -----------  --------------  -----------------------------------------------------------------------------
+WARN   vlan101-net  vlan101-subnet  source DHCP ports not relocated (run dhcp-move first): 10.101.0.2, 10.101.0.3
+
+journal: ./journals/net-sync-a667259a-f0db-4749-936e-a31e49377417.json
+[1/1] net=vlan101-net vlan=101 mtu=1400
+
+FAILED at network 1/1  network=vlan101-net (e2310f97-de3e-465e-873b-cc621f1c0c00)  subnet=-
+  step        : network_creating
+  reason      : BadRequestException: BadRequestException: 400: Client Error for url: http://203.0.113.128:9696/v2.0/networks, Attribute 'tags' not allowed in POST
+  created     : 0 resources
+  not created : 0 networks  (pending)
+  journal     : ./journals/net-sync-a667259a-f0db-4749-936e-a31e49377417.json
+  continue    : neutron-migrate net-sync --src-rc /opt/ovsdhcp/admin-openrc.sh --dst-rc /root/dst-openrc.sh --network vlan101-net --project-map /root/map.yaml -y     (same command; resumes automatically)
+  rollback    : neutron-migrate net-sync --src-rc /opt/ovsdhcp/admin-openrc.sh --dst-rc /root/dst-openrc.sh --rollback ./journals/net-sync-a667259a-f0db-4749-936e-a31e49377417.json -y
+ERROR: apply incomplete; journal ./journals/net-sync-a667259a-f0db-4749-936e-a31e49377417.json

@@ -1,0 +1,4 @@
+19:32:12.632 lab-ovsdhcp-1 ns=[tap1645beea-db  10.100.0.2/24 169.254.169.254/32 ] dnsmasq_ctr=1 listen53=[10.100.0.2:53 ]
+19:32:38.132 lab-ovsdhcp-1 ns=[NONE] dnsmasq_ctr=0 listen53=[NONE]
+19:32:43.366 lab-ovsdhcp-1 ns=[tap1645beea-db  169.254.169.254/32 10.100.0.254/24 ] dnsmasq_ctr=0 listen53=[NONE]
+19:32:44.963 lab-ovsdhcp-1 ns=[tap1645beea-db  169.254.169.254/32 10.100.0.254/24 ] dnsmasq_ctr=1 listen53=[10.100.0.254:53 ]

@@ -1,0 +1,31 @@
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=apply
+RESUMING journal ./journals/dhcp-move-28fcf7ba-7ffb-4c47-94d6-29ec77b4b582.json (status in_progress, created 2026-11-20T12:40:47.156Z)
+
+RESUME PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP    TARGET IP     STEP
+-------  -----------  --------------  ------------------------------------  -------------  ------------  ------------  -------
+admin    vlan100-net  vlan100-subnet  1645beea-dbe2-40ea-8d25-5042d2c996b6  lab-ovsdhcp-1  10.100.0.254  (no change)   removed
+admin    vlan100-net  vlan100-subnet  0e8c6933-f8ec-4446-bd34-9db5b209cef8  lab-ovsdhcp-2  10.100.0.3    10.100.0.253  pending
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT  REASON
+-----  -----------  ------  ----  -------------------------------------------------------------------------------------
+WARN   vlan100-net  -       -     provider vlan network: physical devices may use the top addresses; consider --exclude
+[1/2] net=vlan100-net (7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac) port=1645beea-dbe2-40ea-8d25-5042d2c996b6 agent=lab-ovsdhcp-1
+  P4 ACTIVE after 0.1s (DHCP gap on lab-ovsdhcp-1: 27.5s API-observed)
+  pause 5s
+[2/2] net=vlan100-net (7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac) port=0e8c6933-f8ec-4446-bd34-9db5b209cef8 agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.100.0.3 -> 10.100.0.253  rev 34->35
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+
+APPLIED: 2 ports; journal ./journals/dhcp-move-28fcf7ba-7ffb-4c47-94d6-29ec77b4b582.json
+rollback: neutron-migrate dhcp-move --src-rc /opt/ovsdhcp/admin-openrc.sh --rollback ./journals/dhcp-move-28fcf7ba-7ffb-4c47-94d6-29ec77b4b582.json -y
+manual data-plane checks:
+  on lab-ovsdhcp-1: ip netns exec qdhcp-7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac ip -br addr
+  on lab-ovsdhcp-1: ps -ef | grep dnsmasq | grep 7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac
+  on lab-ovsdhcp-1: grep -E "reserved|Starting network 7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac" /var/log/kolla/neutron/dhcp-agent.log
+  on lab-ovsdhcp-2: ip netns exec qdhcp-7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac ip -br addr
+  on lab-ovsdhcp-2: ps -ef | grep dnsmasq | grep 7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac
+  on lab-ovsdhcp-2: grep -E "reserved|Starting network 7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac" /var/log/kolla/neutron/dhcp-agent.log

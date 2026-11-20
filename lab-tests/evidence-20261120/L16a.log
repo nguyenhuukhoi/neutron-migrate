@@ -1,0 +1,34 @@
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=apply
+
+PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  -----------  --------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    vlan100-net  vlan100-subnet  1645beea-dbe2-40ea-8d25-5042d2c996b6  lab-ovsdhcp-1  10.100.0.2  10.100.0.254  -
+admin    vlan100-net  vlan100-subnet  0e8c6933-f8ec-4446-bd34-9db5b209cef8  lab-ovsdhcp-2  10.100.0.3  10.100.0.253  10.100.0.254: taken by DHCP port 1645beea-dbe2-40ea-8d25-5042d2c996b6 in this plan
+PLAN: 2 ports to change, 0 skipped, 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT  REASON
+-----  -----------  ------  ----  -------------------------------------------------------------------------------------
+WARN   vlan100-net  -       -     provider vlan network: physical devices may use the top addresses; consider --exclude
+
+journal: ./journals/dhcp-move-075ea83a-4e04-4e21-bd87-b853b8c7fedd.json
+[1/2] net=vlan100-net (7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac) port=1645beea-dbe2-40ea-8d25-5042d2c996b6 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.100.0.2 -> 10.100.0.254  rev 44->45
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+
+FAILED at port 1/2  network=vlan100-net (7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac)  subnet=vlan100-subnet (2a10f870-535f-489d-8b26-5ec0a03eb777)  port=1645beea-dbe2-40ea-8d25-5042d2c996b6  agent=lab-ovsdhcp-1
+  step        : applied_api_only (API verified; --verify-cmd failed)
+  change      : 10.100.0.2 -> 10.100.0.254
+  reason      : --verify-cmd exited 1 (API says ACTIVE, data plane not confirmed): ssh lab-ovsdhcp-1 ip netns exec qdhcp-7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac ip -br addr show | grep -wq 10.100.0.99
+  applied     : 0 ports
+  not applied : 1 port  (pending)
+  journal     : ./journals/dhcp-move-075ea83a-4e04-4e21-bd87-b853b8c7fedd.json
+  continue    : neutron-migrate dhcp-move --src-rc /opt/ovsdhcp/admin-openrc.sh --network vlan100-net -y --verify-cmd 'ssh {host} ip netns exec qdhcp-{network_id} ip -br addr show | grep -wq 10.100.0.99'     (same command; resumes automatically)
+  rollback    : neutron-migrate dhcp-move --src-rc /opt/ovsdhcp/admin-openrc.sh --rollback ./journals/dhcp-move-075ea83a-4e04-4e21-bd87-b853b8c7fedd.json -y
+  check       : on lab-ovsdhcp-1: ip netns exec qdhcp-7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac ip -br addr
+  check       : on lab-ovsdhcp-1: ps -ef | grep dnsmasq | grep 7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac
+  check       : on lab-ovsdhcp-1: grep -E "reserved|Starting network 7ac1c886-8cf6-4bfa-9d39-5c8bb5a096ac" /var/log/kolla/neutron/dhcp-agent.log
+ERROR: apply incomplete; journal ./journals/dhcp-move-075ea83a-4e04-4e21-bd87-b853b8c7fedd.json
