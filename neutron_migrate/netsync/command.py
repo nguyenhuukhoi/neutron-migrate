@@ -26,6 +26,8 @@ from neutron_migrate.rc import normalize_auth_url
 
 TOOL = "net-sync"
 PROG = "neutron-migrate"
+IDENTITY_KEYS = ("src_auth_url", "src_cred_project_id", "dst_auth_url", "dst_cred_project_id", "exclude",
+                 "metadata_skip_first", "dst_physnet", "project_map_sha256")
 ROLLBACK_ALLOWED_OWNERS = ("network:distributed", "network:dhcp")
 
 PLAN_HEADERS = ("SRC PROJECT -> DST PROJECT", "NETWORK", "VLAN", "MTU", "ACTION", "SUBNET", "CIDR", "DHCP",
@@ -133,20 +135,25 @@ def run(args, rt, argv: list[str]) -> int:
     if not args.dry_run:
         lock.acquire()
     try:
-        resumable, conflicts = jmod.find_resumable(args.journal_dir, TOOL, key)
-        if resumable is not None and args.no_resume:
-            conflicts.append(resumable)
-            resumable = None
+        resumable, conflicts = jmod.find_resumable(args.journal_dir, TOOL, key, IDENTITY_KEYS)
         if conflicts:  # P10
             issues += [Issue("ERROR", f"incomplete journal touches the same source network(s): {j.path} "
                                       f"({j.status}); rerun its exact command or roll it back") for j in conflicts]
             display.print_issues(issues, with_port=False)
             raise PreflightFailed("another transaction is incomplete; nothing changed")
+        plan_sel = sel
         if resumable is not None:
             out(f"RESUMING journal {resumable.path} (status {resumable.status}, created "
                 f"{resumable.data.get('created_at')})")
+            jnets = set(resumable.data["selection"].get("network_ids") or [])
+            later = [n for n in sel.networks if n.id not in jnets]
+            if later:
+                issues.append(Issue("INFO", "not in the resumed journal, left for the next run: "
+                                            + ", ".join(display.name_and_id(n.name, n.id) for n in later)))
+            plan_sel = selection.Selection(project_ids=sel.project_ids, project_names=sel.project_names,
+                                           networks=[n for n in sel.networks if n.id in jnets])
         entries, plan_issues, extra = planner.plan(
-            src_ops, dst_ops, sel, dst_physnet=args.dst_physnet, skip_first=args.metadata_skip_first,
+            src_ops, dst_ops, plan_sel, dst_physnet=args.dst_physnet, skip_first=args.metadata_skip_first,
             exclude=exclude, project_map=project_map, journal=resumable)
         issues.extend(plan_issues)
         if resumable is not None:

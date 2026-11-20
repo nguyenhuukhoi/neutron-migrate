@@ -123,13 +123,18 @@ def _selection_networks(selection: dict) -> set[str]:
     return set(selection.get("network_ids") or [])
 
 
-def find_resumable(directory: str, tool: str, selection: dict) -> tuple["Journal | None", list["Journal"]]:
+def find_resumable(directory: str, tool: str, selection: dict,
+                   identity_keys: Iterable[str]) -> tuple["Journal | None", list["Journal"]]:
     """Return (journal to resume, conflicting incomplete journals).
 
-    Resume candidate: status in_progress/apply_incomplete with an identical selection.
+    Resume candidate (review decision 2A): status in_progress/apply_incomplete, the same
+    values for every ``identity_keys`` entry (cloud identity, --exclude, ...) and every
+    network of the journal inside the current selection. Networks selected now but not in
+    the journal are left for the next run.
     Conflict: any other incomplete journal (incl. rollback_incomplete) that touches one
     of the selected networks.
     """
+    identity_keys = tuple(identity_keys)
     resume = None
     conflicts: list[Journal] = []
     if not os.path.isdir(directory):
@@ -146,9 +151,11 @@ def find_resumable(directory: str, tool: str, selection: dict) -> tuple["Journal
         if j.status not in INCOMPLETE_ANY:
             continue
         sel = j.data.get("selection") or {}
-        if sel == selection and j.status in INCOMPLETE_APPLY and resume is None:
+        nets = _selection_networks(sel)
+        same_identity = all(sel.get(k) == selection.get(k) for k in identity_keys)
+        if same_identity and nets and nets <= wanted and j.status in INCOMPLETE_APPLY and resume is None:
             resume = j
-        elif _selection_networks(sel) & wanted:
+        elif nets & wanted:
             conflicts.append(j)
     return resume, conflicts
 

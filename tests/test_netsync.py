@@ -654,3 +654,23 @@ def test_aap_covering_subnet_is_error_source_and_dest(h, capsys):
     dp = h.dst.add_port(d, [(ds, "10.100.0.30")], name="fw-dst", aap=["10.100.0.0/23"])
     assert h.sync("--network", "vlan100-net", "--dry-run") == 3
     assert f"DEST port fw-dst ({dp.id}) (compute:nova): AAP 10.100.0.0/23 covers the whole subnet" in         capsys.readouterr().out
+
+
+def test_resume_netsync_when_selection_covers_journal(h, capsys):
+    src_net(h)
+    crash(h.dst, "create_subnet", after=False)
+    assert h.sync("--network", "vlan100-net", "-y") == 4
+    path = h.journals("net-sync")[0]
+    src_net(h, name="v101", cidr="10.101.0.0/24", segid=101)
+    capsys.readouterr()
+    assert h.sync("--network", "vlan100-net", "--network", "v101", "-y") == 0
+    out = capsys.readouterr().out
+    assert "RESUMING journal" in out and "not in the resumed journal, left for the next run: v101" in out
+    assert len(dst_networks(h)) == 1
+    # different dest physnet = different transaction -> conflict naming the journal (nothing touched)
+    crash(h.dst, "create_subnet", after=False)
+    assert h.sync("--network", "v101", "-y") == 4
+    capsys.readouterr()
+    assert h.sync("--network", "v101", "--dst-physnet", "physnet2", "-y") == 3
+    assert "incomplete journal touches the same source network(s)" in capsys.readouterr().out
+    assert path in h.journals("net-sync")

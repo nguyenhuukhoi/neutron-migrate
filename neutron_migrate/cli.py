@@ -59,7 +59,6 @@ def build_parser() -> argparse.ArgumentParser:
                         "{ip} {ips}")
     d.add_argument("--verify-timeout", type=_positive, default=30.0, metavar="SECONDS")
     d.add_argument("--rollback", metavar="JOURNAL", help="roll back the transaction of this journal")
-    d.add_argument("--no-resume", action="store_true", help="never continue an incomplete journal")
 
     n = sub.add_parser("net-sync", help="create source provider networks/IPv4 subnets on the dest ML2/OVN cloud")
     _mode(n)
@@ -74,7 +73,6 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--exclude", action="append", metavar="IP|CIDR|A-B", default=[])
     n.add_argument("--journal-dir", default="./journals", metavar="DIR")
     n.add_argument("--rollback", metavar="JOURNAL")
-    n.add_argument("--no-resume", action="store_true")
     return parser
 
 

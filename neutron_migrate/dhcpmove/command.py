@@ -24,6 +24,8 @@ from neutron_migrate.rc import normalize_auth_url
 
 TOOL = "dhcp-move"
 PROG = "neutron-migrate"
+# a journal is resumed when these selection values are equal and its networks are selected
+IDENTITY_KEYS = ("auth_url", "cred_project_id", "exclude")
 
 
 # ---------------------------------------------------------------------- helpers
@@ -139,10 +141,7 @@ def run(args, rt, argv: list[str]) -> int:
     if not args.dry_run:
         lock.acquire()
     try:
-        resumable, conflicts = jmod.find_resumable(args.journal_dir, TOOL, key)
-        if resumable is not None and args.no_resume:
-            conflicts.append(resumable)
-            resumable = None
+        resumable, conflicts = jmod.find_resumable(args.journal_dir, TOOL, key, IDENTITY_KEYS)
         if conflicts:  # F15
             issues = sel.issues + [Issue("ERROR", f"incomplete journal touches the same network(s): {j.path} "
                                                   f"({j.status}); rerun its exact command or roll it back")
@@ -239,7 +238,12 @@ def _resume(args, rt, ops, agents, sel, j, exclude, argv) -> int:
     by_net = {}
     for e in entries:
         by_net.setdefault(e["network_id"], []).append(e)
-    for net in sel.networks:
+    journal_nets = set(j.data["selection"].get("network_ids") or by_net)
+    later = [n for n in sel.networks if n.id not in journal_nets]
+    if later:
+        issues.append(Issue("INFO", "not in the resumed journal, left for the next run: "
+                                    + ", ".join(display.name_and_id(n.name, n.id) for n in later)))
+    for net in [n for n in sel.networks if n.id in journal_nets]:
         inv = collect(ops, net)
         net_entries = by_net.get(net.id, [])
         todo = [e for e in net_entries if e["apply"]["step"] == "pending"]

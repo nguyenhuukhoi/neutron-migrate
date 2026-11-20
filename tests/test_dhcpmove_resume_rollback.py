@@ -66,7 +66,7 @@ def test_resume_refuses_other_selection_same_network(h, capsys):
     assert h.dhcp("--network", "net-a", "--exclude", "10.0.0.250", "-y") == 3
     out = capsys.readouterr().out
     assert "incomplete journal touches the same network" in out
-    assert h.dhcp("--network", "net-a", "--no-resume", "-y") == 3  # --no-resume still blocked
+    assert h.dhcp("--network", "net-a", "--no-resume", "-y") == 2  # option removed (review F8)
     assert len(h.journals()) == 1
 
 
@@ -208,3 +208,43 @@ def test_journal_never_contains_password(h):
     data = json.loads(text)
     assert data["schema"] == 2 and data["tool"] == "dhcp-move"
     assert set(data["cloud"]) == {"auth_url", "username", "project_name", "region"}
+
+
+def test_resume_when_selection_covers_journal_and_info_for_new_networks(h, capsys):
+    import uuid as _uuid
+
+    pid = str(_uuid.uuid4())
+    h.src.add_project(pid, "proj-a")
+    t = two_agent_network(h)
+    h.src.networks_[t["net"].id].project_id = pid
+    crash_once(h.src, "remove_agent")
+    assert h.dhcp("--project", "proj-a", "-y") == 4
+    # the project gains a network after the crash: same command still resumes the journal
+    t2 = two_agent_network(h, name="net-b", cidr="10.1.0.0/24", segid=101)
+    h.src.networks_[t2["net"].id].project_id = pid
+    capsys.readouterr()
+    assert h.dhcp("--project", "proj-a", "-y") == 0
+    out = capsys.readouterr().out
+    assert "RESUMING journal" in out
+    assert f"not in the resumed journal, left for the next run: net-b ({t2['net'].id})" in out
+    assert h.src.port(t2["p1"].id).fixed_ips[0]["ip_address"] == "10.1.0.2"  # untouched
+    assert len(h.journals()) == 1
+    # next run plans the new network in a new journal
+    assert h.dhcp("--project", "proj-a", "-y") == 0
+    assert h.src.port(t2["p1"].id).fixed_ips[0]["ip_address"] == "10.1.0.254"
+    assert len(h.journals()) == 2
+
+
+def test_resume_refuses_selection_not_covering_journal(h, capsys):
+    two_agent_network(h)
+    two_agent_network(h, name="net-b", cidr="10.1.0.0/24", segid=101)
+    crash_once(h.src, "remove_agent")
+    assert h.dhcp("--network", "net-a", "--network", "net-b", "-y") == 4
+    path = h.journals()[0]
+    capsys.readouterr()
+    assert h.dhcp("--network", "net-a", "-y") == 3
+    out = capsys.readouterr().out
+    assert f"incomplete journal touches the same network(s): {path}" in out
+    # a superset selection (or a different order) resumes it
+    assert h.dhcp("--network", "net-b", "--network", "net-a", "-y") == 0
+    assert "RESUMING journal" in capsys.readouterr().out
