@@ -362,7 +362,7 @@ def test_verify_pool_only_when_no_distributed_port(h, capsys):
     src_net(h)
     assert h.sync("--network", "vlan100-net", "-y") == 0
     out = capsys.readouterr().out
-    assert "dest has no 'OVN Controller agent'" in out
+    assert "dest has no alive 'OVN Controller agent' / 'OVN Controller Gateway agent'" in out
     assert "verified pool only" in out
     assert h.journal("net-sync")["networks"][0]["apply"]["step"] == "done"
 

@@ -27,6 +27,23 @@ def single_pool(ip: str | None) -> list[dict]:
     return [{"start": ip, "end": ip}] if ip else []
 
 
+def ovn_agent_issues(agents) -> list[Issue]:
+    """P2: the dest must look like ML2/OVN. A chassis reports 'OVN Controller agent' or, when it
+    is a gateway chassis (e.g. a kolla all-in-one), 'OVN Controller Gateway agent'. The metadata
+    port only matters if an OVN metadata agent ('OVN Metadata agent' / 'OVN Neutron agent') runs."""
+    from neutron_migrate.neutron_ops import OVN_CONTROLLER_AGENT_TYPES, OVN_METADATA_AGENT_TYPES
+
+    controllers = [a for a in agents if a.agent_type in OVN_CONTROLLER_AGENT_TYPES and a.alive]
+    metadata = [a for a in agents if a.agent_type in OVN_METADATA_AGENT_TYPES and a.alive]
+    if not controllers:
+        return [Issue("WARN", "dest has no alive 'OVN Controller agent' / 'OVN Controller Gateway agent': no "
+                              "network:distributed port expected; verify step will only check pool")]
+    if not metadata:
+        return [Issue("WARN", "dest has no alive 'OVN Metadata agent' / 'OVN Neutron agent': the metadata port "
+                              "may be missing (ovn_metadata_enabled?); verify checks it only if present")]
+    return []
+
+
 def extension_issues(exts: set[str], need_vlan_transparent: bool) -> list[Issue]:
     out = []
     if "provider" not in exts:

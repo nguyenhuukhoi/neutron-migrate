@@ -21,7 +21,6 @@ from neutron_migrate.netsync import mapping as mapping_mod
 from neutron_migrate.netsync import match as match_mod
 from neutron_migrate.netsync import planner
 from neutron_migrate.netsync.engine import SyncEngine, manual_checks
-from neutron_migrate.neutron_ops import OVN_CONTROLLER_AGENT_TYPE
 from neutron_migrate.rc import normalize_auth_url
 
 TOOL = "net-sync"
@@ -109,10 +108,7 @@ def run(args, rt, argv: list[str]) -> int:
     mode = "dry-run" if args.dry_run else "apply"
     out(f"net-sync  src={src_creds.auth_url}  dst={dst_creds.auth_url}  dst-physnet={args.dst_physnet}  mode={mode}")
 
-    issues: list[Issue] = []
-    if not dst_ops.agents(OVN_CONTROLLER_AGENT_TYPE):  # P2
-        issues.append(Issue("WARN", "dest has no 'OVN Controller agent': no network:distributed port expected; "
-                                    "verify step will only check pool"))
+    issues: list[Issue] = planner.ovn_agent_issues(dst_ops.agents())  # P2
     sel = selection.resolve(src_ops, args.project, args.network)  # P3
     if any(i.is_error for i in sel.issues):
         display.print_issues(sel.issues, with_port=False)

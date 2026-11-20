@@ -486,4 +486,5 @@ class FakeCloud:
 
 
 def ovn_controller(cloud: FakeCloud, host: str = "ovn1") -> Agent:
+    cloud.new_agent(host, agent_type="OVN Metadata agent")
     return cloud.new_agent(host, agent_type=OVN_CONTROLLER_AGENT_TYPE)

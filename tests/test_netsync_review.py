@@ -172,3 +172,32 @@ def test_create_network_409_vlan_in_use_then_rerun(h, capsys):
     assert h.sync("--network", "vlan100-net", "-y") == 0
     d = dst_networks(h)[0]
     assert d.name == "vlan100-net" and h.journal("net-sync")["status"] == "applied"
+
+
+def test_ovn_gateway_chassis_counts_as_ovn(h, capsys):
+    """Lab bug: a kolla OVN all-in-one reports only 'OVN Controller Gateway agent' + 'OVN Metadata agent'."""
+    from fake_cloud import FakeCloud
+
+    src_net(h)
+    h.dst = FakeCloud(h.clock, ovn=True)
+    h.dst.new_agent("aio", agent_type="OVN Controller Gateway agent")
+    h.dst.new_agent("aio", agent_type="OVN Metadata agent")
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "no network:distributed port expected" not in out and "OVN Metadata agent" not in out
+    # controller present but no metadata agent -> metadata-specific WARN
+    h.dst = FakeCloud(h.clock, ovn=True)
+    h.dst.new_agent("aio", agent_type="OVN Controller Gateway agent")
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    assert "no alive 'OVN Metadata agent' / 'OVN Neutron agent'" in capsys.readouterr().out
+    # 'OVN Neutron agent' (metadata extension) is accepted as the metadata agent
+    h.dst.new_agent("aio", agent_type="OVN Neutron agent")
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "no alive 'OVN" not in out
+    # a dead gateway controller does not count
+    h.dst = FakeCloud(h.clock, ovn=True)
+    h.dst.new_agent("aio", agent_type="OVN Controller Gateway agent", alive=False)
+    h.dst.new_agent("aio", agent_type="OVN Metadata agent")
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    assert "no alive 'OVN Controller agent' / 'OVN Controller Gateway agent'" in capsys.readouterr().out

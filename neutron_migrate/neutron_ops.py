@@ -24,6 +24,9 @@ from openstack import exceptions
 
 DHCP_AGENT_TYPE = "DHCP agent"
 OVN_CONTROLLER_AGENT_TYPE = "OVN Controller agent"
+# neutron common/ovn/constants.py:94-97
+OVN_CONTROLLER_AGENT_TYPES = ("OVN Controller agent", "OVN Controller Gateway agent")
+OVN_METADATA_AGENT_TYPES = ("OVN Metadata agent", "OVN Neutron agent")
 RESERVED_DHCP_PORT = "reserved_dhcp_port"
 READ_RETRIES = 3  # extra attempts for GET/list calls on 5xx or connection errors; writes are never retried
 
