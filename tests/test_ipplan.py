@@ -68,11 +68,17 @@ def test_pick_skips_aap_ip_and_cidr_range():
     t = ipplan.pick(o)
     assert ip(t) == "10.0.0.247"
     assert ipplan.why_not_last(o, t) == "10.0.0.254: inside allowed_address_pair 10.0.0.248/29 of port lb-b"
-    # huge pair (0.0.0.0/0) -> one range covering the subnet -> no address
-    o = occ_for([port("fw", ["10.0.0.10"], name="fw", aap=["0.0.0.0/0"])])
-    assert o.ranges and not o.points.get(ipplan.ip_int("10.0.0.254"))
-    assert ipplan.pick(o) is None
-    assert ipplan.why_not_last(o, None) == "10.0.0.254: inside allowed_address_pair 0.0.0.0/0 of port fw"
+    # pair bigger than 256 addresses but smaller than the subnet -> one occupied range
+    big = subnet("10.0.0.0/16", "10.0.0.1")
+    o = occ_for([port("lb", ["10.0.0.10"], name="lb-c", aap=["10.0.252.0/22"])], big)
+    assert o.ranges and not o.covering
+    t = ipplan.pick(o)
+    assert ip(t) == "10.0.251.255"
+    assert ipplan.why_not_last(o, t) == "10.0.255.254: inside allowed_address_pair 10.0.252.0/22 of port lb-c"
+    # pair covering the whole subnet (0.0.0.0/0, the subnet itself, a supernet) -> 'covering', not a range
+    for cidr in ("0.0.0.0/0", "10.0.0.0/24", "10.0.0.0/8"):
+        o = occ_for([port("fw", ["10.0.0.10"], name="fw", aap=[cidr])])
+        assert [r["cidr"] for r in o.covering] == [cidr] and not o.ranges
     # pairs of other subnets / IPv6 are ignored
     o = occ_for([port("x", ["10.0.0.10"], aap=["10.9.0.254", "2001:db8::1"])])
     assert ip(ipplan.pick(o)) == "10.0.0.254"
@@ -144,3 +150,15 @@ def test_walkdown_runs_not_addresses():
     assert ipplan.pick_up(o2, 3, stats=stats2, runs=runs2) == start + 2 ** 20
     assert time.perf_counter() - t0 < 0.1
     assert stats2.iterations <= len(runs2) + 1
+
+
+def test_aap_covering_whole_subnet_is_error_issue():
+    o = ipplan.build_occupied([port("6f1c2a30-1111-4e2b-9c0d-aaaaaaaaaaaa", ["10.0.0.10"], name="fw",
+                                    owner="compute:nova", aap=["0.0.0.0/0"])], [subnet()], [])
+    sub = NS(id="s1", cidr="10.0.0.0/24", name="sub-a")
+    issues = ipplan.covering_issues(o, {"s1": sub}, "net-a")
+    assert len(issues) == 1 and issues[0].is_error
+    assert issues[0].reason == ("port fw (6f1c2a30-1111-4e2b-9c0d-aaaaaaaaaaaa) (compute:nova): AAP 0.0.0.0/0 covers "
+                                "the whole subnet 10.0.0.0/24; change the port's allowed_address_pairs to specific "
+                                "IPs and rerun")
+    assert (issues[0].network, issues[0].subnet) == ("net-a", "sub-a")

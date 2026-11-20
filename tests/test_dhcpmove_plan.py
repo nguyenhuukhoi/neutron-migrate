@@ -236,3 +236,18 @@ def test_impact_warning_isolated_subnet_and_dns(h, capsys):
     assert h.dhcp("--network", "net-a", "--dry-run") == 0
     line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("IMPACT"))
     assert "subnet isolated" not in line and "no dns_nameservers" not in line
+
+
+def test_aap_covering_subnet_is_preflight_error(h, capsys):
+    t = two_agent_network(h)
+    fw = h.src.add_port(t["net"], [(t["sub"], "10.0.0.20")], name="fw-01", aap=["0.0.0.0/0"])
+    assert h.dhcp("--network", "net-a", "--dry-run") == 3
+    out = capsys.readouterr().out
+    assert (f"port fw-01 ({fw.id}) (compute:nova): AAP 0.0.0.0/0 covers the whole subnet 10.0.0.0/24; change the "
+            "port's allowed_address_pairs to specific IPs and rerun") in out
+    assert "net-a" in out and not h.journals()
+    # an AAP CIDR smaller than the subnet keeps the occupied-range behaviour
+    h.src.ports_[fw.id].allowed_address_pairs = [{"ip_address": "10.0.0.248/29"}]
+    assert h.dhcp("--network", "net-a", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "10.0.0.247" in out and "inside allowed_address_pair 10.0.0.248/29 of port fw-01" in out

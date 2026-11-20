@@ -93,6 +93,8 @@ class Occupied:
     net: object
     points: dict[int, dict] = field(default_factory=dict)
     ranges: list[tuple[int, int, dict]] = field(default_factory=list)
+    # allowed_address_pairs whose CIDR contains the whole subnet (e.g. 0.0.0.0/0): preflight ERROR
+    covering: list[dict] = field(default_factory=list)
 
     def add(self, ip: int, rec: dict) -> None:
         self.points.setdefault(ip, rec)
@@ -133,7 +135,9 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
     A fixed IP is attributed to its subnet_id when known, otherwise to the subnet whose
     CIDR contains it (used by net-sync to merge DEST ports into SOURCE subnets).
     allowed_address_pairs: host IP or CIDR, clipped to each subnet; CIDRs with at most
-    256 addresses are enumerated, bigger ones (e.g. 0.0.0.0/0) become one range.
+    256 addresses are enumerated, bigger ones become one range. A pair whose CIDR
+    contains the whole subnet (e.g. 0.0.0.0/0) is recorded in ``covering`` instead:
+    callers turn it into a preflight ERROR (see covering_issues).
     """
     occ = {} if occ is None else occ
     nets = {}
@@ -174,6 +178,9 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
             for sid, n in nets.items():
                 if not target.overlaps(n):
                     continue
+                if not is_host and target.prefixlen <= n.prefixlen and n.subnet_of(target):
+                    occ[sid].covering.append(_port_rec("aap-cover", p, cloud, cidr=str(target)))
+                    continue
                 lo = max(int(target.network_address), int(n.network_address))
                 hi = min(int(target.broadcast_address), int(n.broadcast_address))
                 if is_host:
@@ -205,6 +212,26 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
             else:
                 occ[s.id].add_range(a, b, {"kind": "exclude"})
     return occ
+
+
+def covering_issues(occ: dict, subnets: dict, network_label: str) -> list:
+    """ERROR issues for allowed_address_pairs covering a whole subnet (user decision 1B)."""
+    from neutron_migrate.display import Issue, label, name_and_id
+
+    out = []
+    for sid, o in occ.items():
+        sub = subnets.get(sid)
+        if sub is None:
+            continue
+        for rec in o.covering:
+            cloud = f"{rec['cloud']} " if rec.get("cloud") else ""
+            port = name_and_id(rec.get("port_name"), rec.get("port_id"))
+            out.append(Issue(
+                "ERROR",
+                f"{cloud}port {port} ({rec.get('device_owner') or '-'}): AAP {rec['cidr']} covers the whole subnet "
+                f"{sub.cidr}; change the port's allowed_address_pairs to specific IPs and rerun",
+                network=network_label, subnet=label(sub.name, sub.id), port=port))
+    return out
 
 
 def merge_runs(occ: Occupied) -> list[tuple[int, int]]:

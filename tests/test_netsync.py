@@ -636,3 +636,21 @@ def test_netsync_uses_dhcpmove_moved_ports(h, capsys):
     d = dst_networks(h)[0]
     meta = next(p for p in h.dst.ports_.values() if p.network_id == d.id)
     assert meta.fixed_ips[0]["ip_address"] == "10.100.0.4"
+
+
+def test_aap_covering_subnet_is_error_source_and_dest(h, capsys):
+    net, sub = src_net(h)
+    vm = h.src.add_port(net, [(sub, "10.100.0.50")], name="fw-src", aap=["0.0.0.0/0"])
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    out = capsys.readouterr().out
+    assert (f"SOURCE port fw-src ({vm.id}) (compute:nova): AAP 0.0.0.0/0 covers the whole subnet 10.100.0.0/24; "
+            "change the port's allowed_address_pairs to specific IPs and rerun") in out
+    h.src.ports_[vm.id].allowed_address_pairs = [{"ip_address": "10.100.0.4/31"}]  # smaller: occupied range
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    assert "10.100.0.6" in capsys.readouterr().out
+    # DEST side (pre-existing dest network matched by VLAN, resumable case uses the same check)
+    d = h.dst.add_network("vlan100-net", segid=100)
+    ds = h.dst.add_subnet(d, "10.100.0.0/24", pools=[{"start": "10.100.0.6", "end": "10.100.0.6"}])
+    dp = h.dst.add_port(d, [(ds, "10.100.0.30")], name="fw-dst", aap=["10.100.0.0/23"])
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    assert f"DEST port fw-dst ({dp.id}) (compute:nova): AAP 10.100.0.0/23 covers the whole subnet" in         capsys.readouterr().out

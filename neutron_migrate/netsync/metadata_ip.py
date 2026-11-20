@@ -37,6 +37,11 @@ def choose(occ: ipplan.Occupied, skip_first: int) -> MetadataChoice:
                           first=ipplan.ip_str(first))
 
 
-def choose_all(src_ports, src_subnets_v4, dst_ports, exclude, skip_first: int) -> dict[str, MetadataChoice]:
+def choose_all(src_ports, src_subnets_v4, dst_ports, exclude, skip_first: int,
+               network_label: str = "-", issues: list | None = None) -> dict[str, MetadataChoice]:
+    """X per subnet; an allowed_address_pair covering a whole subnet (SOURCE or DEST port)
+    is appended to ``issues`` as ERROR (user decision 1B)."""
     occ = occupied(src_ports, src_subnets_v4, dst_ports, exclude)
+    if issues is not None:
+        issues.extend(ipplan.covering_issues(occ, {s.id: s for s in src_subnets_v4}, network_label))
     return {s.id: choose(occ[s.id], skip_first) for s in src_subnets_v4}

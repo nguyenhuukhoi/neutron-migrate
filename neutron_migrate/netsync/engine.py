@@ -147,8 +147,12 @@ class SyncEngine:
         v4 = [s for s in self.src.subnets_of(src_net) if s.ip_version == 4]
         if not any(s.id == se["src_id"] for s in v4):
             self.fail(f"source subnet {se['src_id']} no longer exists", se["cidr"])
+        issues: list = []
         choices = metadata_ip.choose_all(self.src.ports_of(src_net), v4, self.dst.ports_of(n["dst"]["id"]),
-                                         self.exclude, self.skip_first)
+                                         self.exclude, self.skip_first, n["src"]["name"], issues)
+        errs = [i.reason for i in issues if i.is_error]
+        if errs:
+            self.fail("; ".join(errs), se["cidr"])
         return choices[se["src_id"]].ip
 
     def n2(self, n: dict) -> None:

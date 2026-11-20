@@ -107,7 +107,9 @@ def plan_network(inv: NetInventory, agents: list, exclude, project_name: str,
                  issues: list[Issue]) -> list[dict]:
     subnets = eligible_subnets(inv, issues)
     occ = build_occ(inv, subnets, exclude)
+    issues.extend(ipplan.covering_issues(occ, subnets, label(inv.network.name, inv.network.id)))
     entries = []
+
     def order(p):
         a = agent_for_device(agents, p.device_id, inv.network.id)
         return (a.host if a else "~", p.id)
@@ -131,6 +133,7 @@ def replan_entries(inv: NetInventory, entries: list[dict], todo: list[dict], exc
     409 replan). Targets of every other entry of the network count as 'dhcp-plan'."""
     subnets = eligible_subnets(inv)
     occ = build_occ(inv, subnets, exclude)
+    issues.extend(ipplan.covering_issues(occ, subnets, label(inv.network.name, inv.network.id)))
     todo_ids = {e["port_id"] for e in todo}
     for e in entries:
         if e["network_id"] != inv.network.id or e["port_id"] in todo_ids:

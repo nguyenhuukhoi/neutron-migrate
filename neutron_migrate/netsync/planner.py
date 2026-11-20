@@ -105,7 +105,7 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
             if i:
                 issues.append(i)
         dst_ports = dst_ops.ports_of(m.dst.id) if m.dst is not None else []
-        choices = metadata_ip.choose_all(ports, v4, dst_ports, exclude, skip_first)
+        choices = metadata_ip.choose_all(ports, v4, dst_ports, exclude, skip_first, nl, issues)
 
         net_attrs, net_tags = attrs_mod.network_attrs(net, dp.id if dp else None, dst_physnet, exts, issues)
         entry = {
