@@ -53,7 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--journal-dir", default="./journals", metavar="DIR")
     d.add_argument("--pause", type=_positive, default=5.0, metavar="SECONDS", help="pause between ports")
     d.add_argument("--agent-timeout", type=_positive, default=120.0, metavar="SECONDS",
-                   help="max wait for the agent to re-plumb the port")
+                   help="max wait for the agent to re-adopt the port after add (P4)")
+    d.add_argument("--down-timeout", type=_positive, default=15.0, metavar="SECONDS",
+                   help="max wait for the port to go DOWN after remove (P2); on timeout WARN and continue")
+    d.add_argument("--heartbeat-max-age", type=_positive, default=75.0, metavar="SECONDS",
+                   help="preflight: max age of a DHCP agent heartbeat")
     d.add_argument("--verify-cmd", metavar="TEMPLATE",
                    help="data-plane check run after API verify; placeholders {host} {network_id} {port_id} "
                         "{ip} {ips}")

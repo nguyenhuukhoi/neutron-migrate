@@ -117,7 +117,11 @@ class Engine:
                 continue
             if acted and self.opts.pause > 0:
                 out(f"  pause {self.opts.pause:g}s")
-                self.rt.sleep(self.opts.pause)
+                try:
+                    self.rt.sleep(self.opts.pause)
+                except KeyboardInterrupt:
+                    self.failed(e, idx, total, "interrupted (Ctrl-C) during --pause, before this port started")
+                    return False
             acted = True
             out(head)
             try:
@@ -137,6 +141,12 @@ class Engine:
 
     def process(self, e: dict) -> None:
         port = self.ops.get_port(e["port_id"])
+        if self.unsent_put(e, port):
+            self.set_step(e, "applied", "apply PUT never reached Neutron: nothing to restore, no agent cycle")
+            self.save()
+            out(f"  RESTORED without agent cycle: fixed_ips already "
+                f"{display.ips_text(verify.v4_ips(self.dst(e)))} (the apply PUT never reached Neutron)")
+            return
         action = self.decide(e, port)
         if action == "P1":
             port = self.p1(e, port)
@@ -146,6 +156,13 @@ class Engine:
         if action == "P3":
             self.p3(e)
         self.p4(e)
+
+    def unsent_put(self, e: dict, port) -> bool:
+        """Rollback of an entry stuck at apply step ip_updated whose PUT never reached Neutron:
+        live fixed_ips == original, device_id ours, no revision_after (review F9)."""
+        return (self.phase == "rollback" and self.step(e) is None and e["apply"]["step"] == "ip_updated"
+                and e.get("revision_after") is None and port is not None
+                and port.device_id == e["agent"]["device_id"] and same_fixed(port.fixed_ips, e["before"]))
 
     def decide(self, e: dict, port) -> str:
         """Reconcile journal step with the live port (DESIGN-V2 §3.4)."""
@@ -249,7 +266,7 @@ class Engine:
         if port is None:
             self.fail("port disappeared after remove")
         if port.device_id == RESERVED_DHCP_PORT:
-            deadline = t + self.opts.agent_timeout
+            deadline = t + self.opts.down_timeout
             while port.status != "DOWN" and self.rt.time() < deadline:
                 self.rt.sleep(verify.POLL_INTERVAL)
                 port = self.ops.get_port(e["port_id"]) or port
@@ -260,8 +277,8 @@ class Engine:
                     out(f"  P2 removed from agent {agent['host']}{note}; port reserved_dhcp_port, DOWN after "
                         f"{self.rt.time() - t:.1f}s")
                 else:
-                    out(f"  WARN P2 port still {port.status} after {self.opts.agent_timeout:g}s (agent handles "
-                        "updates in order; continuing)")
+                    out(f"  WARN P2 port still {port.status} after --down-timeout {self.opts.down_timeout:g}s "
+                        "(agent handles updates in order; continuing with add)")
                 return "P3"
         if port.device_id == agent["device_id"]:
             hosting = {a.id for a in self.ops.hosting_agents(net)}
@@ -290,6 +307,7 @@ class Engine:
         except exceptions.ConflictException as exc:
             if agent["id"] in {a.id for a in self.ops.hosting_agents(net)}:
                 note = " (409: already re-added by the scheduler)"
+                e.setdefault(self.key, {})["add_409"] = True
             else:
                 self.fail(f"add agent: {err_text(exc)}")
         except exceptions.NotFoundException as exc:
@@ -394,6 +412,11 @@ class Engine:
         ]
         if self.phase == "rollback":
             fields = [f for f in fields if f[0] != "rollback"]
+        if st.get("add_409") and reason.startswith("verify timeout"):
+            # the scheduler re-added the agent (409 on add) but it never adopted the port: cycle it by hand
+            fields.insert(3, ("manual", f"openstack network agent remove network --dhcp {e['agent']['id']} "
+                                        f"{e['network_id']} && openstack network agent add network --dhcp "
+                                        f"{e['agent']['id']} {e['network_id']}"))
         display.print_failed(title, fields)
         for line in verify.manual_checks(e):
             out(f"  check       : {line}")

@@ -83,7 +83,7 @@ def _plan_rows(entries: list[dict], current: dict | None = None, step_col: bool 
                 label(e.get("port_name"), e["port_id"]),
                 e["agent"]["host"],
                 cur,
-                "(no change)" if target == f["ip_address"] else target,
+                "(no change)" if target in (f["ip_address"], cur) else target,
             ]
             if step_col:
                 row.append(f"{e['apply']['step']}/{e.get('rollback', {}).get('step') or '-'}")
@@ -156,7 +156,7 @@ def run(args, rt, argv: list[str]) -> int:
 
 
 def _fresh(args, rt, ops, agents, sel, key, creds, exclude, argv) -> int:
-    issues = list(sel.issues)
+    issues = list(sel.issues) + preflight.agent_hostname_issues(agents)
     entries: list[dict] = []
     invs = []
     for net in sel.networks:
@@ -164,7 +164,8 @@ def _fresh(args, rt, ops, agents, sel, key, creds, exclude, argv) -> int:
         invs.append(inv)
         net_entries = planner.plan_network(inv, agents, exclude, sel.project_name(net.project_id), issues)
         entries.extend(net_entries)
-        issues.extend(preflight.check_network(inv, agents, net_entries, rt.time()))
+        issues.extend(preflight.check_network(inv, agents, net_entries, rt.time(),
+                                              max_age=args.heartbeat_max_age))
     if any(i.is_error for i in issues):
         print_plan(entries, issues)
         display.print_issues(issues)
@@ -172,6 +173,7 @@ def _fresh(args, rt, ops, agents, sel, key, creds, exclude, argv) -> int:
 
     changing = [e for e in entries if e["apply"]["step"] != "skipped"]
     if not changing:
+        print_plan(entries, issues)  # always show the plan with WHY NOT LAST IP (review F6)
         display.print_issues(issues)
         out()
         out("No IP changes planned (every DHCP port is already at its target).")
@@ -233,7 +235,7 @@ def _resume(args, rt, ops, agents, sel, j, exclude, argv) -> int:
     out(f"RESUMING journal {j.path} (status {j.status}, created {j.data.get('created_at')})")
     entries = j.data["ports"]
     owned = {e["port_id"] for e in entries if e["apply"]["step"] not in ("pending", "skipped")}
-    issues = list(sel.issues)
+    issues = list(sel.issues) + preflight.agent_hostname_issues(agents)
     current = {}
     by_net = {}
     for e in entries:
@@ -252,7 +254,8 @@ def _resume(args, rt, ops, agents, sel, j, exclude, argv) -> int:
             for e in todo:
                 if same_fixed(e["before"], e["after"]):
                     e["apply"]["step"] = "skipped"
-        issues.extend(preflight.check_network(inv, agents, net_entries, rt.time(), owned_ports=owned))
+        issues.extend(preflight.check_network(inv, agents, net_entries, rt.time(), owned_ports=owned,
+                                              max_age=args.heartbeat_max_age))
         for p in inv.ports:
             current[p.id] = p
     for e in entries:
@@ -300,7 +303,7 @@ def run_rollback(args, rt) -> int:
     headers = ("PROJECT", "NETWORK", "SUBNET", "PORT", "AGENT", "CURRENT IP", "TARGET IP", "STEP")
     display.table(headers, _plan_rows(entries, current=current, step_col=True))
 
-    issues: list[Issue] = []
+    issues: list[Issue] = preflight.agent_hostname_issues(agents)
     by_agent = {a.id: a for a in agents}
     owned = {e["port_id"] for e in j.data["ports"]}
     for net_id in sorted({e["network_id"] for e in entries}):
@@ -319,7 +322,7 @@ def run_rollback(args, rt) -> int:
         for e in [x for x in entries if x["network_id"] == net_id]:
             if (e.get("rollback") or {}).get("step") == "restored":
                 continue
-            problem = preflight.agent_problem(by_agent.get(e["agent"]["id"]), rt.time())
+            problem = preflight.agent_problem(by_agent.get(e["agent"]["id"]), rt.time(), args.heartbeat_max_age)
             if problem:
                 issues.append(Issue("ERROR", problem, network=nl, port=e["port_id"]))
             for f in verify.v4_ips(e["before"]):

@@ -14,7 +14,22 @@ from neutron_migrate.dhcpmove.inventory import (
 HEARTBEAT_MAX_AGE = 75.0  # agent_down_time default (neutron conf/agent/database/agents_db.py)
 
 
-def agent_problem(agent, now: float) -> str | None:
+def agent_hostname_issues(agents: list) -> list[Issue]:
+    """F12 (review): the device_id derives from the short hostname, so two DHCP agents with the
+    same short hostname make the port -> agent mapping ambiguous."""
+    by_short: dict[str, list] = {}
+    for a in agents:
+        by_short.setdefault((a.host or "").split(".")[0], []).append(a)
+    out = []
+    for short, group in sorted(by_short.items()):
+        if len(group) > 1:
+            who = ", ".join(f"{a.host} ({a.id})" for a in group)
+            out.append(Issue("ERROR", f"DHCP agents {who} share the short hostname '{short}': DHCP port device_id "
+                                      "is ambiguous"))
+    return out
+
+
+def agent_problem(agent, now: float, max_age: float = HEARTBEAT_MAX_AGE) -> str | None:
     """F9: alive, admin_state_up and a recent heartbeat."""
     if agent is None:
         return "DHCP agent not found"
@@ -23,14 +38,14 @@ def agent_problem(agent, now: float) -> str | None:
     if not agent.admin_state_up:
         return f"DHCP agent on {agent.host} is admin-down"
     ts = jmod.parse_iso(agent.heartbeat_at)
-    if ts is not None and now - ts > HEARTBEAT_MAX_AGE:
+    if ts is not None and now - ts > max_age:
         return (f"DHCP agent on {agent.host}: last heartbeat {agent.heartbeat_at} UTC is "
-                f"{now - ts:.0f}s old (> {HEARTBEAT_MAX_AGE:.0f}s; check clock skew too)")
+                f"{now - ts:.0f}s old (> --heartbeat-max-age {max_age:g}s; check clock skew too)")
     return None
 
 
 def check_network(inv: NetInventory, agents: list, entries: list[dict], now: float,
-                  owned_ports: set[str] | None = None) -> list[Issue]:
+                  owned_ports: set[str] | None = None, max_age: float = HEARTBEAT_MAX_AGE) -> list[Issue]:
     owned_ports = owned_ports or set()
     issues: list[Issue] = []
     net = inv.network
@@ -74,7 +89,7 @@ def check_network(inv: NetInventory, agents: list, entries: list[dict], now: flo
     for e in entries:  # F9
         if e["network_id"] != net.id or e["apply"]["step"] in ("skipped", "applied"):
             continue
-        problem = agent_problem(by_id.get(e["agent"]["id"]), now)
+        problem = agent_problem(by_id.get(e["agent"]["id"]), now, max_age)
         if problem:
             issues.append(Issue("ERROR", problem, network=nlabel, port=label(e.get("port_name"), e["port_id"])))
 
