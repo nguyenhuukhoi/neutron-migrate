@@ -87,6 +87,7 @@ def test_match_flat_key(h, capsys):
 
 
 def test_match_refuses_geneve_vxlan_multisegment(h, capsys):
+    h.src.new_agent("net1")  # a real source cloud always reports agents (empty list = non-admin)
     for i, t in enumerate(("geneve", "vxlan")):
         net = h.src.add_network(f"ov-{t}", network_type=t, segid=50 + i)
         h.src.add_subnet(net, f"10.{60 + i}.0.0/24")
@@ -394,6 +395,7 @@ def test_verify_fails_when_metadata_ip_differs(h, capsys, monkeypatch):
 
 def test_verify_pool_only_when_no_distributed_port(h, capsys):
     h.dst = FakeCloud(h.clock, ovn=False)
+    h.dst.new_agent("cmp1", agent_type="Open vSwitch agent")  # not OVN, but an unfiltered agent list
     src_net(h)
     assert h.sync("--network", "vlan100-net", "-y") == 0
     out = capsys.readouterr().out

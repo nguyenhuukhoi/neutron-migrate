@@ -36,7 +36,13 @@ def _connect(args, rt):
     try:  # F1
         agents = ops.agents(DHCP_AGENT_TYPE)
     except exceptions.ForbiddenException:
-        raise PreflightFailed("admin credentials required (listing DHCP agents returned 403)") from None
+        raise PreflightFailed("admin credentials required on the source cloud (listing DHCP agents returned 403)") \
+            from None
+    if not agents:
+        # non-admin users get a policy-filtered (empty) list instead of a 403 (lab OBS-DM-6)
+        raise PreflightFailed("admin credentials required on the source cloud (GET /agents returned no DHCP agent: "
+                              "the list is policy-filtered for non-admin users, or no neutron-dhcp-agent is "
+                              "registered)")
     return creds, ops, agents
 
 

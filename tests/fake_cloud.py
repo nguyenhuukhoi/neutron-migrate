@@ -71,6 +71,7 @@ class FakeCloud:
         self.identity_forbidden = False
         self.projects_forbidden = False
         self.admin = True
+        self.agents_hidden = False  # member creds: GET /agents is policy-filtered to [] (no 403)
         self.auth_error: Exception | None = None
         self.auto_adopt = True
         self.down_on_remove = True
@@ -203,6 +204,8 @@ class FakeCloud:
         self.calls.append(("agents", agent_type))
         if not self.admin:
             raise exceptions.ForbiddenException(message="403 agents")
+        if self.agents_hidden:
+            return []
         return [copy.deepcopy(a) for a in self.agents_.values() if agent_type in (None, a.agent_type)]
 
     def hosting_agents(self, network_id: str) -> list[Agent]:

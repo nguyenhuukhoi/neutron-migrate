@@ -233,3 +233,35 @@ def test_netsync_403_in_preflight_is_error(h, capsys):
     assert h.sync("--network", "vlan100-net", "--dry-run") == 3
     cap = capsys.readouterr()
     assert "admin credentials required on the source and dest clouds" in cap.out and cap.err == ""
+
+
+def test_member_credentials_empty_agent_list_is_admin_error(h, capsys):
+    """Lab OBS-DM-6 / OBS-NS6: for a member GET /agents is policy-filtered to [] (no 403)."""
+    two_agent_network(h)
+    assert h.dhcp("--network", "net-a", "-y") == 0
+    path = h.journals()[0]
+    h.src.agents_hidden = True
+    capsys.readouterr()
+    for argv in (("--network", "net-a", "--dry-run"), ("--network", "net-a", "-y"), ("--rollback", path, "--dry-run"),
+                 ("--rollback", path, "-y")):
+        assert h.dhcp(*argv) == 3, argv
+        out = capsys.readouterr().out
+        assert "admin credentials required on the source cloud (GET /agents returned no DHCP agent" in out
+        assert "DHCP agent not found" not in out
+    assert h.journal()["status"] == "applied"
+
+
+def test_netsync_member_dest_no_bogus_ovn_warn(h, capsys):
+    from test_netsync import src_net
+
+    src_net(h)
+    h.dst.agents_hidden = True
+    h.dst.identity_forbidden = True
+    assert h.sync("--network", "vlan100-net", "-y") == 3
+    out = capsys.readouterr().out
+    assert "admin credentials required on the dest cloud (GET /agents returned an empty list" in out
+    assert "OVN Controller agent" not in out
+    h.dst.agents_hidden = False
+    h.src.agents_hidden = True
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    assert "admin credentials required on the source cloud" in capsys.readouterr().out

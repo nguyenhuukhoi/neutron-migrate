@@ -33,11 +33,18 @@ PLAN_HEADERS = ("SRC PROJECT -> DST PROJECT", "NETWORK", "VLAN", "MTU", "ACTION"
                 "SRC POOLS", "DST POOL", "METADATA IP", "WHY NOT FIRST IP")
 
 
-def _admin(ops, label_: str) -> None:
+def _admin(ops, label_: str) -> list:
+    """P1: admin on that cloud. A 403 or an empty agent list (policy-filtered for non-admin users, lab
+    OBS-NS6) both mean "not admin"; the agent list is returned for P2 so no dependent WARN is
+    computed from a filtered list."""
     try:
-        ops.agents()
+        agents = ops.agents()
     except exceptions.ForbiddenException:
-        raise PreflightFailed(f"{label_}: admin credentials required (listing agents returned 403)") from None
+        raise PreflightFailed(f"admin credentials required on the {label_} (listing agents returned 403)") from None
+    if not agents:
+        raise PreflightFailed(f"admin credentials required on the {label_} (GET /agents returned an empty list: "
+                              "policy-filtered for non-admin users)")
+    return agents
 
 
 def _rollback_cmd(args, path: str) -> str:
@@ -89,8 +96,8 @@ def _connect_both(args, rt):
     check_auth(src_ops, "source cloud")
     check_auth(dst_ops, "dest cloud")
     _admin(src_ops, "source cloud")  # P1
-    _admin(dst_ops, "dest cloud")
-    return src_creds, dst_creds, src_ops, dst_ops
+    dst_agents = _admin(dst_ops, "dest cloud")
+    return src_creds, dst_creds, src_ops, dst_ops, dst_agents
 
 
 def run(args, rt, argv: list[str]) -> int:
@@ -109,11 +116,11 @@ def _run(args, rt, argv: list[str]) -> int:
         raise UsageError(str(exc)) from None
     project_map, map_sha = mapping_mod.load_map(args.project_map)
 
-    src_creds, dst_creds, src_ops, dst_ops = _connect_both(args, rt)
+    src_creds, dst_creds, src_ops, dst_ops, dst_agents = _connect_both(args, rt)
     mode = "dry-run" if args.dry_run else "apply"
     out(f"net-sync  src={src_creds.auth_url}  dst={dst_creds.auth_url}  dst-physnet={args.dst_physnet}  mode={mode}")
 
-    issues: list[Issue] = planner.ovn_agent_issues(dst_ops.agents())  # P2
+    issues: list[Issue] = planner.ovn_agent_issues(dst_agents)  # P2 (list known to be unfiltered)
     sel = selection.resolve(src_ops, args.project, args.network)  # P3
     if any(i.is_error for i in sel.issues):
         display.print_issues(sel.issues, with_port=False)
