@@ -233,3 +233,14 @@ def test_rollback_network_creating_deletes_only_its_own_tagged_network(h, capsys
     open(path, "w", encoding="utf-8").write(__import__("json").dumps(j))
     assert h.sync("--rollback", path, "-y") == 0
     assert d.id not in h.dst.networks_
+
+
+def test_hidden_provider_attributes_mean_member_source_creds(h, capsys):
+    """Lab OBS-NS5: member --src-rc sees provider:* as null instead of a 403."""
+    net, _ = src_net(h)
+    n = h.src.networks_[net.id]
+    n.network_type = n.physical_network = n.segmentation_id = None
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    out = capsys.readouterr().out
+    assert "admin credentials required on the source cloud (provider attributes hidden by policy)" in out
+    assert "source network type None" not in out

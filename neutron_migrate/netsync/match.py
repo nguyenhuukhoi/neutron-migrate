@@ -54,6 +54,11 @@ def source_issues(net: Network, dst_physnet: str) -> list[Issue]:
     """P4: type in {vlan, flat}, single segment, vlan has a segmentation id."""
     out = []
     nl = label(net.name, net.id)
+    if net.network_type is None and net.physical_network is None and net.segmentation_id is None:
+        # Neutron hides provider:* from non-admin users (returns null, no 403) -- lab OBS-NS5
+        out.append(Issue("ERROR", "admin credentials required on the source cloud (provider attributes hidden by "
+                                  "policy)", network=nl))
+        return out
     if net.segments and len(net.segments) > 1:
         out.append(Issue("ERROR", f"source network has {len(net.segments)} segments (multi-segment not supported)",
                          network=nl))
