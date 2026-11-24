@@ -8,7 +8,9 @@ from neutron_migrate.netsync.match import marker
 
 def network_attrs(net, dst_project_id: str, dst_physnet: str, exts: set[str],
                   issues: list[Issue] | None = None) -> tuple[dict, list[str]]:
-    """Return (create_network kwargs, tags). Tags are inside kwargs only with ``tag-creation``."""
+    """Return (create_network kwargs, tags). Tags are never sent in the POST: kolla 2026.1 lists
+    ``tag-creation`` but answers 400 "Attribute 'tags' not allowed in POST" (lab BUG-NS1), so the
+    engine always PUTs them with set_tags right after the create."""
     nl = label(net.name, net.id)
     issues = issues if issues is not None else []
     attrs: dict = {
@@ -38,8 +40,6 @@ def network_attrs(net, dst_project_id: str, dst_physnet: str, exts: set[str],
     if net.qos_policy_id:
         issues.append(Issue("WARN", f"qos_policy_id {net.qos_policy_id} not copied", network=nl))
     tags = list(net.tags or []) + [marker(net.id)]
-    if "tag-creation" in exts:
-        attrs["tags"] = tags
     return attrs, tags
 
 
@@ -62,8 +62,6 @@ def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_
     if sub.service_types:
         attrs["service_types"] = list(sub.service_types)
     tags = list(sub.tags or []) + [marker(sub.id)]
-    if "tag-creation" in exts:
-        attrs["tags"] = tags
     return attrs, tags
 
 

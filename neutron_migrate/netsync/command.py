@@ -312,8 +312,17 @@ def _rollback_verdict(dst_ops, n: dict) -> dict:
              "provider_physical_network": (n.get("network_attrs") or {}).get("provider_physical_network")}
         if n["src"]["type"] == "vlan":
             q["provider_segmentation_id"] = n["src"]["vlan"]
-        tagged = [d for d in dst_ops.networks(**q) if tag in (d.tags or [])]
+        cands = dst_ops.networks(**q)
+        tagged = [d for d in cands if tag in (d.tags or [])]
         net = tagged[0] if tagged else None
+        if net is None and step == "network_creating":
+            # created by the interrupted run but the set_tags after the POST never happened?
+            untagged = [d for d in cands if d.name == n["src"]["name"] and not dst_ops.subnets_of(d.id)]
+            if untagged:
+                d = untagged[0]
+                return {"kind": "refuse", "action": "REFUSE", "dst_id": d.id,
+                        "error": f"untagged dest network {d.id} ({d.name}) may have been created by the interrupted "
+                                 f"run; {match_mod.adopt_hint(n['src']['id'], d.id)}"}
     if net is None:
         if step == "pending":
             return {"kind": "nothing", "action": "nothing created", "dst_id": None}

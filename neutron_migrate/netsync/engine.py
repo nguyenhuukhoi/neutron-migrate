@@ -40,7 +40,6 @@ class SyncEngine:
         self.continue_cmd = continue_cmd
         self.rollback_cmd = rollback_cmd
         self.exts = dst_ops.extension_aliases()
-        self.tag_creation = "tag-creation" in self.exts
 
     def set_step(self, n: dict, step: str, detail: str = "") -> None:
         n["apply"]["step"] = step
@@ -134,8 +133,9 @@ class SyncEngine:
                     self.fail(f"dest rejected mtu {n['src']['mtu']} for {self.dst_physnet}: {err_text(exc)}; raise "
                               "physical_network_mtus on dest")
                 raise
-            if not self.tag_creation:
-                self.dst.set_tags("network", d.id, n["network_tags"])
+            # tags are always PUT after the create (lab BUG-NS1); a crash in between is covered by the
+            # resume adopt-by-name path (same name, no subnets, created_at within the skew tolerance)
+            self.dst.set_tags("network", d.id, n["network_tags"])
         n["dst"]["id"] = d.id
         meta = self.dst.ports_of(d.id, device_owner=DISTRIBUTED_OWNER)
         n["dst"]["metadata_port_id"] = meta[0].id if meta else None
@@ -171,6 +171,8 @@ class SyncEngine:
                 if list(s.allocation_pools or []) != single_pool(se["metadata_ip"]):
                     self.fail(f"dest subnet {s.id} ({se['cidr']}) has pool [{pools_text(s.allocation_pools)}], "
                               f"expected [{se['metadata_ip']}]", se["cidr"])
+                if se["tags"] and se["tags"][-1] not in (s.tags or []):  # crash between create and set_tags
+                    self.dst.set_tags("subnet", s.id, se["tags"])
                 se["dst_id"] = s.id
                 se["step"] = "created"
                 self.journal.save()
@@ -191,8 +193,7 @@ class SyncEngine:
                 s = self.dst.create_subnet(attrs)
             except exceptions.ConflictException as exc:
                 self.fail(f"create_subnet {se['cidr']}: {err_text(exc)} (not replanned)", se["cidr"])
-            if not self.tag_creation:
-                self.dst.set_tags("subnet", s.id, se["tags"])
+            self.dst.set_tags("subnet", s.id, se["tags"])
             se["dst_id"] = s.id
             se["step"] = "created"
             self.journal.save()

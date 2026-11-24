@@ -65,6 +65,8 @@ class FakeCloud:
         self.ext = set(extensions) if extensions is not None else {
             "provider", "standard-attr-tag", "tag-creation", "vlan-transparent", "dns-domain-ports"}
         self.physnet_mtu = physnet_mtu
+        # kolla 2026.1 lists 'tag-creation' but rejects tags in POST (lab BUG-NS1)
+        self.reject_tags_in_post = True
         self.calls: list[tuple] = []
         self.identity_forbidden = False
         self.projects_forbidden = False
@@ -280,8 +282,8 @@ class FakeCloud:
 
     def create_network(self, attrs: dict) -> Network:
         self.calls.append(("create_network", copy.deepcopy(attrs)))
-        if "tags" in attrs and "tag-creation" not in self.ext:
-            raise exceptions.BadRequestException(message="Unrecognized attribute(s) 'tags'")
+        if "tags" in attrs and (self.reject_tags_in_post or "tag-creation" not in self.ext):
+            raise exceptions.BadRequestException(message="Attribute 'tags' not allowed in POST")
         mtu = attrs.get("mtu")
         if mtu and mtu > self.physnet_mtu:
             raise exceptions.BadRequestException(
@@ -348,8 +350,8 @@ class FakeCloud:
 
     def create_subnet(self, attrs: dict) -> Subnet:
         self.calls.append(("create_subnet", copy.deepcopy(attrs)))
-        if "tags" in attrs and "tag-creation" not in self.ext:
-            raise exceptions.BadRequestException(message="Unrecognized attribute(s) 'tags'")
+        if "tags" in attrs and (self.reject_tags_in_post or "tag-creation" not in self.ext):
+            raise exceptions.BadRequestException(message="Attribute 'tags' not allowed in POST")
         net_id = attrs["network_id"]
         cidr = ipaddress.ip_network(attrs["cidr"], strict=False)
         for other in self.subnets_.values():

@@ -51,7 +51,6 @@ def test_rollback_refusal_after_partial_delete_is_incomplete(h, capsys):
 
 
 def _crash_untagged(h):
-    h.dst.ext.discard("tag-creation")
     net, _ = src_net(h)
     crash(h.dst, "set_tags", after=False)
     assert h.sync("--network", "vlan100-net", "-y") == 4
@@ -107,8 +106,8 @@ def test_missing_provider_or_tag_extension_errors(h, capsys):
     assert "dest lacks tag support (standard-attr-tag)" in capsys.readouterr().out
     h.dst.ext.add("standard-attr-tag")
     h.dst.ext.discard("tag-creation")
-    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
-    assert "tags are set right after each create" in capsys.readouterr().out
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0  # tags are always PUT after create
+    assert "tag-creation" not in capsys.readouterr().out
 
 
 def test_vlan_transparent_requires_dest_extension(h, capsys):
@@ -201,3 +200,16 @@ def test_ovn_gateway_chassis_counts_as_ovn(h, capsys):
     h.dst.new_agent("aio", agent_type="OVN Metadata agent")
     assert h.sync("--network", "vlan100-net", "--dry-run") == 0
     assert "no alive 'OVN Controller agent' / 'OVN Controller Gateway agent'" in capsys.readouterr().out
+
+
+def test_rollback_of_untagged_just_created_network_refused_with_hint(h, capsys):
+    """Crash between the bare POST and set_tags, then rollback instead of rerun: the untagged network is
+    not deleted blindly; the operator gets the tag/delete hint (exit 3, journal unchanged)."""
+    net, d = _crash_untagged(h)
+    path = h.journals("net-sync")[0]
+    capsys.readouterr()
+    assert h.sync("--rollback", path, "-y") == 3
+    out = capsys.readouterr().out
+    assert f"untagged dest network {d.id} (vlan100-net) may have been created by the interrupted run" in out
+    assert f"openstack network set --tag netsync:src={net.id} {d.id}" in out
+    assert d.id in h.dst.networks_ and h.journal("net-sync")["status"] == "apply_incomplete"

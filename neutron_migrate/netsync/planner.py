@@ -50,8 +50,6 @@ def extension_issues(exts: set[str], need_vlan_transparent: bool) -> list[Issue]
         out.append(Issue("ERROR", "dest lacks the 'provider' extension"))
     if "standard-attr-tag" not in exts:
         out.append(Issue("ERROR", "dest lacks tag support (standard-attr-tag): cannot mark created resources"))
-    elif "tag-creation" not in exts:
-        out.append(Issue("INFO", "dest lacks 'tag-creation': tags are set right after each create"))
     if need_vlan_transparent and "vlan-transparent" not in exts:
         out.append(Issue("ERROR", "a source network is vlan_transparent but dest lacks 'vlan-transparent'"))
     return out

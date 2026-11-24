@@ -34,6 +34,10 @@ def dst_networks(h, physnet="physnet1"):
     return [n for n in h.dst.networks_.values() if n.physical_network == physnet]
 
 
+def d_id(h):
+    return dst_networks(h)[0].id
+
+
 def created_calls(h, name):
     return [c for c in h.dst.calls if c[0] == name]
 
@@ -185,8 +189,9 @@ def test_attrs_network_copied_fields_incl_mtu(h):
         "name": "vlan100-net", "provider_network_type": "vlan", "provider_physical_network": "physnet1",
         "provider_segmentation_id": 100, "is_shared": True, "is_router_external": True, "is_admin_state_up": True,
         "description": "prod web", "project_id": "p-admin", "mtu": 9000, "is_port_security_enabled": False,
-        "is_vlan_transparent": True, "dns_domain": "example.org.", "tags": ["team-a", marker(net.id)],
+        "is_vlan_transparent": True, "dns_domain": "example.org.",
     }
+    assert ("set_tags", "network", d_id(h), ["team-a", marker(net.id)]) in h.dst.calls
     d = dst_networks(h)[0]
     assert d.mtu == 9000 and marker(net.id) in d.tags
 
@@ -230,9 +235,11 @@ def test_attrs_subnet_copied_fields_gateway_null_sent(h):
     assert attrs["allocation_pools"] == [{"start": "10.100.0.4", "end": "10.100.0.4"}]
     for k, v in {"name": "sub-vlan100-net", "cidr": "10.100.0.0/24", "ip_version": 4, "dns_nameservers": ["8.8.8.8"],
                  "host_routes": [{"destination": "10.9.0.0/16", "nexthop": "10.100.0.9"}],
-                 "service_types": ["compute:nova"], "description": "web subnet", "is_dhcp_enabled": True,
-                 "tags": ["x", marker(sub.id)]}.items():
+                 "service_types": ["compute:nova"], "description": "web subnet", "is_dhcp_enabled": True}.items():
         assert attrs[k] == v, k
+    assert "tags" not in attrs
+    st = [c for c in h.dst.calls if c[0] == "set_tags" and c[1] == "subnet"]
+    assert st and st[0][3] == ["x", marker(sub.id)]
     # the SDK really serializes gateway_ip=None as JSON null
     from openstack.network.v2 import subnet as sdk_subnet
 
@@ -451,7 +458,7 @@ def test_apply_writes_network_creating_before_call(h):
 
 def test_resume_adopts_network_by_tag(h, capsys):
     net, _ = src_net(h)
-    crash(h.dst, "create_network")
+    crash(h.dst, "set_tags")  # network created and tagged, crash before the journal records it
     assert h.sync("--network", "vlan100-net", "-y") == 4
     j = h.journal("net-sync")
     assert j["networks"][0]["apply"]["step"] == "network_creating" and j["networks"][0]["dst"]["id"] is None
@@ -464,7 +471,6 @@ def test_resume_adopts_network_by_tag(h, capsys):
 
 
 def test_resume_adopts_by_name_when_no_tag_and_empty(h, capsys):
-    h.dst.ext.discard("tag-creation")
     net, _ = src_net(h)
     crash(h.dst, "set_tags", after=False)  # network created, tags never set
     assert h.sync("--network", "vlan100-net", "-y") == 4
@@ -505,18 +511,54 @@ def test_resume_errors_when_dest_resource_deleted(h, capsys):
 
 
 def test_tags_via_create_or_set_tags_fallback(h):
+    """Tags are never in the POST (kolla 2026.1 answers 400 even with 'tag-creation' listed, lab
+    BUG-NS1): network and subnet are created bare and tagged right after with set_tags."""
+    assert "tag-creation" in h.dst.ext and h.dst.reject_tags_in_post
     net, sub = src_net(h)
     assert h.sync("--network", "vlan100-net", "-y") == 0
-    assert created_calls(h, "create_network")[0][1]["tags"] == [marker(net.id)]
-    assert not created_calls(h, "set_tags")
-    # dest without tag-creation: tags are PUT right after each create
-    h2_net, h2_sub = src_net(h, name="v101", cidr="10.101.0.0/24", segid=101)
-    h.dst.ext.discard("tag-creation")
-    h.dst.calls.clear()
-    assert h.sync("--network", "v101", "-y") == 0
     assert "tags" not in created_calls(h, "create_network")[0][1]
+    assert "tags" not in created_calls(h, "create_subnet")[0][1]
     st = created_calls(h, "set_tags")
-    assert [(c[1], c[3][-1]) for c in st] == [("network", marker(h2_net.id)), ("subnet", marker(h2_sub.id))]
+    assert [(c[1], c[3][-1]) for c in st] == [("network", marker(net.id)), ("subnet", marker(sub.id))]
+    d = dst_networks(h)[0]
+    assert marker(net.id) in d.tags
+    assert marker(sub.id) in next(s for s in h.dst.subnets_.values() if s.network_id == d.id).tags
+    # a dest without 'tag-creation' behaves the same
+    h2_net, _ = src_net(h, name="v101", cidr="10.101.0.0/24", segid=101)
+    h.dst.ext.discard("tag-creation")
+    assert h.sync("--network", "v101", "-y") == 0
+    assert marker(h2_net.id) in next(n for n in dst_networks(h) if n.segmentation_id == 101).tags
+
+
+def test_post_with_tags_rejected_by_dest_like_kolla_2026_1(h):
+    """The fake dest rejects tags in POST with the exact Neutron 28 message, as seen on the lab."""
+    import pytest
+
+    with pytest.raises(exceptions.BadRequestException) as ei:
+        h.dst.create_network({"name": "x", "provider_network_type": "vlan", "provider_physical_network": "physnet1",
+                              "provider_segmentation_id": 999, "tags": ["a"]})
+    assert "Attribute 'tags' not allowed in POST" in str(ei.value)
+
+
+def test_resume_after_crash_between_subnet_create_and_set_tags(h, capsys):
+    net, sub = src_net(h)
+    orig = h.dst.set_tags
+    state = {"n": 0}
+
+    def crash_on_subnet_tags(kind, rid, tags):
+        if kind == "subnet" and state["n"] == 0:
+            state["n"] += 1
+            raise KeyboardInterrupt()
+        return orig(kind, rid, tags)
+
+    h.dst.set_tags = crash_on_subnet_tags
+    assert h.sync("--network", "vlan100-net", "-y") == 4
+    ds = next(iter(h.dst.subnets_.values()))
+    assert marker(sub.id) not in ds.tags
+    capsys.readouterr()
+    assert h.sync("--network", "vlan100-net", "-y") == 0
+    assert "adopted (pool [10.100.0.4])" in capsys.readouterr().out
+    assert marker(sub.id) in h.dst.subnets_[ds.id].tags and len(h.dst.subnets_) == 1
 
 
 # --------------------------------------------------------------------------- rollback (S4, S13)
