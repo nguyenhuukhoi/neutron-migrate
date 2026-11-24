@@ -437,3 +437,132 @@ Kỳ vọng: preflight ERROR "admin credentials required", exit 3 (README). Timi
 | Đã xóa | `rules-a`, `rules-b`, `rules-31`, `vlan101/102/103/105/107-net`, project `proj-a`, user `nm-member`, port tạm `p-old/p-steal/p-trigger/p-aap/p-aap-all/n0-vm4-port`, VM `n0-vm4`, `/tmp/rc-prompt.sh`, `/root/member-openrc.sh`, `/root/map.yaml` |
 | Config | `dhcp_agents_per_network = 2` (đã trả lại, neutron_server đã restart), 2 agent alive, cả 2 host `vlan100-net` |
 | Tool | `/opt/neutron-migrate-venv` (bed1eba), `/root/nm-env.sh`, `/root/nm-lab/` (journal + log, bản sao trong repo `lab-tests/evidence-20261120/`), helper `/root/{dhcp-probe.py,dhcp-watch.sh,observers.sh,obs-node.sh,probe-loop.sh,kill-on.py,nm-notagpost.py}` (và trên node 2) |
+
+## 5. Chạy lại 2026-11-25 (commit 2f23b40)
+
+| Mục | Giá trị |
+|---|---|
+| Tool | commit **`2f23b40`** (`git archive` → `/root/nm-2f23b40.tar.gz` md5 `0f4e148a28c4191e7752a7de6c174bc5` → venv **mới** `/opt/neutron-migrate-venv-2f23b40` trên lab-ovsdhcp-1; openstacksdk 4.25.0, PyYAML 6.0.4, Python 3.12.3). Venv cũ `/opt/neutron-migrate-venv` (bed1eba) giữ nguyên |
+| Env | `/root/nm-env2.sh` = `nm-env.sh` nhưng `$NM=/opt/neutron-migrate-venv-2f23b40/bin/neutron-migrate`; chạy từ `/root/nm-lab` (journal dir `./journals`, 19 journal cũ vẫn ở đó) |
+| Network test | **`vlan102-net`** `b2b0923f-87d7-4e54-b4d8-2cac706feab2` tạo mới (VLAN 102, `vlan102-subnet` `0e5be251-…` `10.102.0.0/24` gw `.1` pool `.2-.200`, không VM); `vlan103-net` `a92630f2-…` tạm (R15) |
+| Harness | `lab-tests/kill-on.py` (R15), `/root/pty-answer.py` (L1b: pty thật, trả lời prompt bằng ^D / dòng trống / ^C / chữ), `/root/obs-r6.sh` (bật/tắt `dhcp-watch.sh` ở 2 node, file riêng để `pkill` không giết shell gọi — bẫy OBS-5 lại dính 2 lần hôm nay). **Không** dùng `nm-notagpost.py` |
+| Log | `/root/nm-lab/R6-watch-*.log` trên lab-ovsdhcp-1; bản sao log phiên ở `lab-tests/evidence-20261125/` (không commit) |
+
+Kết quả: **L0/L1/L2 (trên vlan102-net), L1b (8 biến thể), L17 (6 biến thể), L9 regression, R15: PASS hết.** BUG-DM1, BUG-DM3, COSM-1, COSM-2 đã hết. Quan sát mới: 1 Low (OBS-DM-6, thông điệp rollback với credential member).
+
+### L0/L1/L2 — Baseline + dry-run + apply trên vlan102-net (PASS)
+
+```
+$O network create vlan102-net --provider-network-type vlan --provider-physical-network physnet1 --provider-segment 102
+$O subnet create vlan102-subnet --network vlan102-net --subnet-range 10.102.0.0/24 --allocation-pool start=10.102.0.2,end=10.102.0.200
+# sau 20 s: DHCP port 730bb063-… 10.102.0.2 (lab-ovsdhcp-1), 1d64ee8b-… 10.102.0.3 (lab-ovsdhcp-2), cả 2 ACTIVE
+$NM dhcp-move --src-rc $SRC --network vlan102-net --dry-run
+$NM dhcp-move --src-rc $SRC --network vlan102-net -y
+```
+
+```
+PLAN  730bb063-… lab-ovsdhcp-1 10.102.0.2 -> 10.102.0.254  |  1d64ee8b-… lab-ovsdhcp-2 10.102.0.3 -> 10.102.0.253 (10.102.0.254: taken by DHCP port 730bb063-… in this plan)
+journal: ./journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json
+[1/2] P1 10.102.0.2 -> 10.102.0.254 rev 4->5 / P2 DOWN after 2.1s / P3 / P4 ACTIVE after 4.6s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+[2/2] P1 10.102.0.3 -> 10.102.0.253 rev 4->5 / P2 DOWN after 2.2s / P3 / P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+APPLIED: 2 ports   exit=0
+```
+
+Đây là bước 1 cho case N4 của net-sync (LAB-TEST-NETSYNC-20261120.md §5).
+
+### L1b — rc hỏi mật khẩu (PASS, BUG-DM3 đã hết — R14)
+
+`/tmp/rc-prompt.sh` = `admin-openrc.sh` với dòng `read -sr OS_PASSWORD_INPUT; export OS_PASSWORD=$OS_PASSWORD_INPUT`; mọi lệnh chạy với `OS_PASSWORD` **không** export (`env -u OS_PASSWORD` / `unset OS_PASSWORD`).
+
+| # | Lệnh | Kết quả |
+|---|---|---|
+| 1 | `env -u OS_PASSWORD $NM dhcp-move --src-rc /tmp/rc-prompt.sh --network vlan102-net --dry-run </dev/null` | `ERROR: rc file /tmp/rc-prompt.sh prompts for password; export OS_PASSWORD`, **exit=2** |
+| 2 | `python3 /root/pty-answer.py eof -- $NM dhcp-move --src-rc /tmp/rc-prompt.sh --network vlan102-net --dry-run` (pty thật, gửi `^D` khi thấy prompt) | `OS_PASSWORD for /tmp/rc-prompt.sh:` rồi `ERROR: rc file /tmp/rc-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD`, **exit=2**, không traceback |
+| 3 | `python3 /root/pty-answer.py empty -- $NM dhcp-move ... --dry-run` (gửi `\n`) | `ERROR: rc file /tmp/rc-prompt.sh prompts for password and an empty password was entered; export OS_PASSWORD`, **exit=2** |
+| 4 | `python3 /root/pty-answer.py intr -- $NM dhcp-move ... --dry-run` (gửi `^C`) | `ERROR: password prompt for /tmp/rc-prompt.sh interrupted; export OS_PASSWORD`, **exit=2** |
+| 5 | `python3 /root/pty-answer.py text:wrongpass -- $NM dhcp-move ... --dry-run` (sanity: nhánh getpass vẫn nhận chữ) | `ERROR: source cloud: authentication failed: ... (HTTP 401)`, exit=3 (đúng: mật khẩu sai) |
+| 6 | `python3 /root/pty-answer.py eof -- $NM net-sync --src-rc $SRC --dst-rc /tmp/dst-prompt.sh --network vlan102-net --dry-run` | `ERROR: rc file /tmp/dst-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD`, **exit=2** |
+| 7 | Repro 20/11: `printf "wrongpass\n" \| timeout 60 script -qec "$NM dhcp-move --src-rc /tmp/rc-prompt.sh --network vlan102-net --dry-run" /dev/null` | `OS_PASSWORD for /tmp/rc-prompt.sh: ERROR: ... none could be read from the terminal (EOF); export OS_PASSWORD`, **exit=2** (bed1eba: `EOFError` traceback exit 1) |
+| 8 | `printf "\n" \| timeout 60 script -qec "..." /dev/null` | như 7, exit=2 |
+
+Bẫy lab: `script -qec "..." /dev/null </dev/null` (stdin là `/dev/null`, không pipe) thì util-linux 2.39.3 **không** chuyển EOF vào pty → tool treo ở prompt mãi (phải `pkill`); đó là hành vi của `script`, không phải tool, nên dùng `pty-answer.py` để tạo EOF thật.
+
+### L17 — credential không admin (PASS, BUG-DM1 đã hết — R13)
+
+```
+$O user create nm-member --password … ; $O role add --user nm-member --project admin member      # /root/member-openrc.sh
+$NM dhcp-move --src-rc /root/member-openrc.sh --network vlan102-net --dry-run
+$NM dhcp-move --src-rc /root/member-openrc.sh --network vlan102-net -y
+```
+
+Cả hai: `dhcp-move  cloud=http://203.0.113.211:5000  user=nm-member  project=admin  mode=dry-run|apply` rồi
+
+```
+ERROR: admin credentials required on the source cloud: ForbiddenException: 403: Client Error for url: http://203.0.113.211:9696/v2.0/networks/b2b0923f-…/dhcp-agents, rule:get_dhcp-agents is disallowed by policy
+exit=3
+```
+
+Không traceback; tiền tố lớp chỉ một lần (COSM-1 hết).
+
+Biến thể rollback: `$NM dhcp-move --src-rc /root/member-openrc.sh --rollback journals/dhcp-move-c5884ffd-….json --dry-run` → ROLLBACK PLAN in đủ 2 port, rồi `ERROR vlan102-net - 1d64ee8b-… DHCP agent not found` ×2, `ERROR: rollback preflight found errors; nothing changed`, exit=3. Đúng mã thoát nhưng thông điệp sai bản chất: với member, `GET /v2.0/agents` trên cloud này trả **danh sách rỗng** (policy lọc, không 403 — `openstack network agent list --agent-type dhcp` với member in rỗng) nên tool kết luận "agent not found" (**OBS-DM-6**, Low). Dọn: `$O user delete nm-member`, xóa `/root/member-openrc.sh`.
+
+### L9 regression — rollback + apply với data plane (PASS)
+
+```
+ssh <node> bash /root/obs-r6.sh start $N2          # dhcp-watch.sh ở 2 node, N2=b2b0923f-…
+$NM dhcp-move --src-rc $SRC --rollback journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json -y
+$NM dhcp-move --src-rc $SRC --network vlan102-net -y
+```
+
+```
+ROLLBACK [1/2] lab-ovsdhcp-2 P1 10.102.0.253 -> 10.102.0.3 rev 9->10 / P2 DOWN after 2.2s / P3 / P4 ACTIVE after 4.5s (gap 6.8s)
+         [2/2] lab-ovsdhcp-1 P1 10.102.0.254 -> 10.102.0.2 rev 9->10 / P2 DOWN after 2.2s / P3 / P4 ACTIVE after 4.5s (gap 6.8s)
+ROLLED BACK: 2 ports   exit=0      journal c5884ffd status rolled_back, rollback.step restored ×2, gap 6.8/6.8
+APPLY    journal ./journals/dhcp-move-316cd2bd-ada7-45e4-9712-2aa8fe47367e.json
+         [1/2] lab-ovsdhcp-1 P1 10.102.0.2 -> 10.102.0.254 rev 14->15 ... P4 ACTIVE after 4.5s (gap 6.9s)
+         [2/2] lab-ovsdhcp-2 P1 10.102.0.3 -> 10.102.0.253 rev 14->15 ... P4 ACTIVE after 4.6s (gap 6.9s)
+APPLIED: 2 ports   exit=0          journal 316cd2bd status applied, gap 6.9/6.9
+```
+
+Data plane (`obs-r6.sh show`: `ip netns exec qdhcp-$N2 ip -br -4 a`, `docker ps | grep dnsmasq_qdhcp-$N2`, `ss -lunp` trong netns):
+
+| Thời điểm | lab-ovsdhcp-1 | lab-ovsdhcp-2 |
+|---|---|---|
+| sau rollback | `tap730bb063-1c 169.254.169.254/32 10.102.0.2/24`; container `neutron_dhcp_agent_dnsmasq_qdhcp-b2b0923f-…`; dnsmasq nghe `10.102.0.2:53`, `0.0.0.0:67` | `tap1d64ee8b-ba 169.254.169.254/32 10.102.0.3/24`; container có; nghe `10.102.0.3:53`, `0.0.0.0:67` |
+| sau apply | `... 10.102.0.254/24`; container có; nghe `10.102.0.254:53` | `... 10.102.0.253/24`; container có; nghe `10.102.0.253:53` |
+
+Watch (0,5 s): rollback node 2 `05:46:57.89` mất netns → `05:47:03.86` nghe `10.102.0.3:53` = **6,0 s**; rollback node 1 `05:47:10.68` → `05:47:17.74` = **7,1 s**; apply node 1 `05:47:24.06` → `05:47:30.13` = **6,1 s**; apply node 2 `05:47:36.77` → `05:47:43.32` = **6,6 s**. Khớp số đo 20/11 (6,3–6,8 s). Port list API sau mỗi bước đúng `.3/.2` rồi `.253/.254`, ACTIVE.
+
+### R15 (COSM-2) — resume sau crash P2 không in gap giả (PASS)
+
+```
+python3 /root/kill-on.py "P2 removed" -- $NM dhcp-move --src-rc $SRC --network vlan103-net -y
+  P1 fixed_ips 10.103.0.2 -> 10.103.0.254  rev 4->5
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  KILLED SIGKILL at 05:48:37.473        journal ede0ac92-… in_progress, port 6b120883 step=removed removed_at 22:48:35.302Z
+$NM dhcp-move --src-rc $SRC --network vlan103-net -y
+  RESUMING journal ./journals/dhcp-move-ede0ac92-… (status in_progress ...)
+  [1/2] P3 added to agent lab-ovsdhcp-1
+        P4 ACTIVE after 2.3s (DHCP gap on lab-ovsdhcp-1 not measured: agent removed in an earlier run at 2026-11-24T22:48:35.302Z)
+  [2/2] P1 .3 -> .253 ... P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+  APPLIED: 2 ports   exit=0            journal: port 1 gap_seconds = null, port 2 = 6.8
+```
+
+(Khác L7 20/11: không cần port mồi, tool tự P3 ở lần chạy lại.) Dọn: `--rollback journals/dhcp-move-ede0ac92-….json -y` → ROLLED BACK; `$O network delete vlan103-net vlan105-net`.
+
+### Quan sát mới
+
+| ID | Mức | Mô tả | Repro | Nghi ngờ vị trí |
+|---|---|---|---|---|
+| OBS-DM-6 | Low | `--rollback` với credential member: `GET /agents` trả rỗng (policy lọc, không 403) nên preflight báo `DHCP agent not found` ×N thay vì `admin credentials required`; exit 3 đúng nhưng người vận hành dễ đi tìm agent "mất" | L17 rollback | `dhcpmove/command.py` `run_rollback` (nên coi "0 agent DHCP alive" như thiếu quyền, hoặc kiểm `GET /networks/<id>/dhcp-agents` để lấy 403 như nhánh apply) |
+| OBS-5 (nhắc lại) | Info (lab) | `pkill -f "[r]c-prompt.sh"` vẫn giết chính shell `bash -c` đang chạy vì dòng lệnh đó có `rm -f /tmp/rc-prompt.sh`; `pkill -f "[d]hcp-watch.sh"` cũng giết shell có `nohup bash /root/dhcp-watch.sh`. Luôn để pkill trong file script riêng (`obs-r6.sh`) | — | lab |
+
+### Trạng thái lab nguồn để lại (25/11)
+
+| Đối tượng | Trạng thái |
+|---|---|
+| `vlan102-net` `b2b0923f-…` | **giữ**: VLAN 102, `10.102.0.0/24`, DHCP `730bb063… 10.102.0.254` (node 1), `1d64ee8b… 10.102.0.253` (node 2), ACTIVE, journal apply `316cd2bd-…`; đã net-sync sang đích (xem LAB-TEST-NETSYNC §5) |
+| `vlan100-net`, `dhcp-test-net6`, `dhcp-test-net`, `dhcp-test-slaac`, router, VM `l2test-src`/`dhcp-vm1/2` | nguyên như §4 (vlan100 DHCP `.254/.253`) |
+| Đã xóa | `vlan103-net`, `vlan105-net`, user `nm-member`, `/root/member-openrc.sh`, `/root/member-dst-openrc.sh`, `/tmp/rc-prompt.sh`, `/tmp/dst-prompt.sh`, port tạm trên đích `p-fixed20` |
+| Config | `dhcp_agents_per_network = 2` không đổi, 2 agent alive |
+| Tool | `/opt/neutron-migrate-venv-2f23b40` (mới) + `/opt/neutron-migrate-venv` (bed1eba); `/root/nm-env2.sh`; `/root/nm-lab/journals/` 27 file (+8 hôm nay), `/root/nm-lab/journals2/` 1 file (test R10); helper `/root/{kill-before-settags.py,pty-answer.py,obs-r6.sh,r6.sh,r7.sh}`; nguồn `/root/neutron-migrate-2f23b40/`, `/root/nm-2f23b40.tar.gz` |
