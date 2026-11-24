@@ -192,6 +192,8 @@ def _run(args, rt, argv: list[str]) -> int:
                             skip_first=args.metadata_skip_first, exclude=exclude,
                             continue_cmd=command_line(PROG, argv), rollback_cmd=_rollback_cmd(args, j.path))
         if not engine.run(j.data["networks"]):
+            if engine.aborted:
+                raise PreflightFailed("dest rejected the create before anything was created; nothing changed")
             raise ApplyIncomplete(f"apply incomplete; journal {j.path}")
         j.status = "applied"
         j.save()
@@ -239,7 +241,7 @@ def run_rollback(args, rt) -> int:
     entries = list(reversed(j.data["networks"]))
     rows, issues = [], []
     for n in entries:
-        verdict = _rollback_verdict(dst_ops, n)
+        verdict = _rollback_verdict(dst_ops, n, j)
         rows.append([label(n["src"]["name"], n["src"]["id"]), match_mod.vlan_text_from(n), verdict["dst_id"] or "-",
                      ", ".join(se["dst_id"] for se in n["subnets"] if se.get("dst_id") and n["action"] != "skip")
                      or "-", verdict["action"]])
@@ -262,7 +264,7 @@ def run_rollback(args, rt) -> int:
         total = len(entries)
         for idx, n in enumerate(entries, 1):
             head = f"[{idx}/{total}] net={label(n['src']['name'], n['src']['id'])}"
-            v = _rollback_verdict(dst_ops, n)
+            v = _rollback_verdict(dst_ops, n, j)
             if v["kind"] in ("skip", "nothing", "done"):
                 out(f"{head}  {v['action']}")
                 continue
@@ -302,9 +304,26 @@ def run_rollback(args, rt) -> int:
         lock.release()
 
 
-def _rollback_verdict(dst_ops, n: dict) -> dict:
+def _creating_window(n: dict) -> tuple[float, float] | None:
+    """Time window in which this journal could have created the network (around its
+    network_creating step), so a tagged network made by a LATER run is never taken for ours."""
+    ats = [jmod.parse_iso(h.get("at")) for h in n.get("history") or [] if h.get("step") == "network_creating"]
+    ats = [a for a in ats if a is not None]
+    if not ats:
+        return None
+    return min(ats) - match_mod.ADOPT_SKEW_SECONDS, max(ats) + match_mod.ADOPT_SKEW_SECONDS
+
+
+def _in_window(d, window) -> bool:
+    created = jmod.parse_iso(d.created_at)
+    return window is None or created is None or window[0] <= created <= window[1]
+
+
+def _rollback_verdict(dst_ops, n: dict, j: jmod.Journal) -> dict:
     """R1: decide what to do with one journal network."""
     step = n["apply"]["step"]
+    if j.status == "aborted":
+        return {"kind": "nothing", "action": "nothing created (journal aborted)", "dst_id": None}
     if n["action"] == "skip" or step == "skipped":
         return {"kind": "skip", "action": "SKIP (pre-existing)", "dst_id": n["dst"]["id"]}
     if (n.get("rollback") or {}).get("step") == "deleted":
@@ -317,7 +336,8 @@ def _rollback_verdict(dst_ops, n: dict) -> dict:
              "provider_physical_network": (n.get("network_attrs") or {}).get("provider_physical_network")}
         if n["src"]["type"] == "vlan":
             q["provider_segmentation_id"] = n["src"]["vlan"]
-        cands = dst_ops.networks(**q)
+        window = _creating_window(n)
+        cands = [d for d in dst_ops.networks(**q) if _in_window(d, window)]
         tagged = [d for d in cands if tag in (d.tags or [])]
         net = tagged[0] if tagged else None
         if net is None and step == "network_creating":

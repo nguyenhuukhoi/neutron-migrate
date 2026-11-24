@@ -22,9 +22,10 @@ from neutron_migrate.netsync.planner import pools_text, single_pool
 
 
 class NetFailed(Exception):
-    def __init__(self, reason: str, subnet: str = "-"):
+    def __init__(self, reason: str, subnet: str = "-", nothing_created: bool = False):
         super().__init__(reason)
         self.subnet = subnet
+        self.nothing_created = nothing_created
 
 
 class SyncEngine:
@@ -40,6 +41,7 @@ class SyncEngine:
         self.continue_cmd = continue_cmd
         self.rollback_cmd = rollback_cmd
         self.exts = dst_ops.extension_aliases()
+        self.aborted = False  # dest refused the very first create: nothing exists, journal 'aborted'
 
     def set_step(self, n: dict, step: str, detail: str = "") -> None:
         n["apply"]["step"] = step
@@ -68,6 +70,9 @@ class SyncEngine:
             try:
                 self.process(n)
             except NetFailed as exc:
+                if exc.nothing_created and not self.created_anything():
+                    self.abort(n, str(exc))
+                    return False
                 self.failed(n, idx, total, str(exc), exc.subnet)
                 return False
             except KeyboardInterrupt:
@@ -129,10 +134,11 @@ class SyncEngine:
             try:
                 d = self.dst.create_network(dict(n["network_attrs"]))
             except exceptions.BadRequestException as exc:
+                # 400 from POST /networks: nothing was created for this network
                 if "mtu" in str(exc).lower():
-                    self.fail(f"dest rejected mtu {n['src']['mtu']} for {self.dst_physnet}: {err_text(exc)}; raise "
-                              "physical_network_mtus on dest")
-                raise
+                    raise NetFailed(f"dest rejected mtu {n['src']['mtu']} for {self.dst_physnet}: {err_text(exc)}; "
+                                    "raise physical_network_mtus on dest", nothing_created=True) from None
+                raise NetFailed(f"dest rejected the network create: {err_text(exc)}", nothing_created=True) from None
             # tags are always PUT after the create (lab BUG-NS1); a crash in between is covered by the
             # resume adopt-by-name path (same name, no subnets, created_at within the skew tolerance)
             self.dst.set_tags("network", d.id, n["network_tags"])
@@ -236,6 +242,28 @@ class SyncEngine:
         self.set_step(n, "done")
         self.journal.save()
         out("  N3 done")
+
+    def created_anything(self) -> bool:
+        for x in self.journal.data["networks"]:
+            if x["action"] == "skip":
+                continue
+            if x["dst"].get("id") or x["apply"]["step"] in ("network_created", "subnets_created", "done"):
+                return True
+            if any(se.get("dst_id") and se.get("step") != "existing" for se in x["subnets"]):
+                return True
+        return False
+
+    def abort(self, n: dict, reason: str) -> None:
+        """Dest rejected the first create: nothing exists on dest, so this is an ERROR (exit 3), and the
+        journal is marked 'aborted' so it neither blocks nor gets resumed by the next run (lab OBS-NS3)."""
+        n["apply"]["error"] = display.redact(reason)
+        self.journal.status = "aborted"
+        self.journal.save()
+        self.aborted = True
+        out()
+        out(f"ERROR at network {display.name_and_id(n['src']['name'], n['src']['id'])}: {display.redact(reason)}")
+        out(f"  nothing was created on dest; journal {self.journal.path} marked 'aborted' (no rollback needed)")
+        out("  fix the cause and rerun the same command")
 
     # ------------------------------------------------------------------ FAILED
     def failed(self, n: dict, idx: int, total: int, reason: str, subnet: str) -> None:

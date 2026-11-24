@@ -213,3 +213,23 @@ def test_rollback_of_untagged_just_created_network_refused_with_hint(h, capsys):
     assert f"untagged dest network {d.id} (vlan100-net) may have been created by the interrupted run" in out
     assert f"openstack network set --tag netsync:src={net.id} {d.id}" in out
     assert d.id in h.dst.networks_ and h.journal("net-sync")["status"] == "apply_incomplete"
+
+
+def test_rollback_network_creating_deletes_only_its_own_tagged_network(h, capsys):
+    net, _ = src_net(h)
+    crash(h.dst, "set_tags")  # created + tagged, journal still network_creating
+    assert h.sync("--network", "vlan100-net", "-y") == 4
+    path = h.journals("net-sync")[0]
+    d = dst_networks(h)[0]
+    # the same tag on a network created long after this journal is not ours
+    h.dst.networks_[d.id].created_at = iso(parse_iso(h.journal("net-sync")["created_at"]) + 3600)
+    assert h.sync("--rollback", path, "-y") == 0
+    assert d.id in h.dst.networks_
+    # created inside the window -> deleted
+    h.dst.networks_[d.id].created_at = h.journal("net-sync")["created_at"]
+    j = __import__("json").load(open(path, encoding="utf-8"))
+    j["status"] = "apply_incomplete"
+    j["networks"][0]["rollback"] = {"step": None}
+    open(path, "w", encoding="utf-8").write(__import__("json").dumps(j))
+    assert h.sync("--rollback", path, "-y") == 0
+    assert d.id not in h.dst.networks_

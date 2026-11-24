@@ -199,11 +199,39 @@ def test_attrs_network_copied_fields_incl_mtu(h):
 def test_attrs_mtu_rejected_is_clear_error_nothing_created(h, capsys):
     h.dst.physnet_mtu = 1400
     src_net(h)
-    assert h.sync("--network", "vlan100-net", "-y") == 4
+    assert h.sync("--network", "vlan100-net", "-y") == 3  # ERROR, nothing created (lab OBS-NS3)
     out = capsys.readouterr().out
     assert "dest rejected mtu 1500 for physnet1" in out and "raise physical_network_mtus on dest" in out
+    assert "nothing was created on dest" in out and "marked 'aborted'" in out
+    assert "BadRequestException: BadRequestException" not in out
     assert not dst_networks(h)
-    assert h.journal("net-sync")["networks"][0]["apply"]["step"] == "network_creating"
+    j = h.journal("net-sync")
+    assert j["status"] == "aborted" and j["networks"][0]["apply"]["step"] == "network_creating"
+    # the operator raises the dest MTU and reruns the same command: a fresh, clean run
+    h.dst.physnet_mtu = 1500
+    assert h.sync("--network", "vlan100-net", "-y") == 0
+    assert "RESUMING" not in capsys.readouterr().out
+    assert len(dst_networks(h)) == 1 and dst_networks(h)[0].mtu == 1500
+    statuses = sorted(json.load(open(p, encoding="utf-8"))["status"] for p in h.journals("net-sync"))
+    assert statuses == ["aborted", "applied"]
+    # rollback of the aborted journal has nothing to do
+    aborted = next(p for p in h.journals("net-sync") if json.load(open(p, encoding="utf-8"))["status"] == "aborted")
+    assert h.sync("--rollback", aborted, "-y") == 0
+    assert len(dst_networks(h)) == 1
+
+
+def test_mtu_rejected_after_other_network_created_is_apply_incomplete(h, capsys):
+    h.dst.physnet_mtu = 1500
+    src_net(h, name="a-net", cidr="10.110.0.0/24", segid=110)
+    src_net(h, name="b-net", cidr="10.111.0.0/24", segid=111, mtu=9000)
+    assert h.sync("--network", "a-net", "--network", "b-net", "-y") == 4  # a-net exists on dest
+    out = capsys.readouterr().out
+    assert "FAILED at network 2/2" in out and "dest rejected mtu 9000" in out
+    assert h.journal("net-sync")["status"] == "apply_incomplete"
+    h.dst.physnet_mtu = 9000
+    assert h.sync("--network", "a-net", "--network", "b-net", "-y") == 0
+    assert "RESUMING journal" in capsys.readouterr().out
+    assert len(dst_networks(h)) == 2
 
 
 def test_attrs_mtu_heuristic_warn(h, capsys):
