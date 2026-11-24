@@ -318,3 +318,211 @@ $NM net-sync --src-rc $SRC --dst-rc $DST --network vlan105-net --dry-run
 | Đích lab-ovnsync-1 | **giữ** `vlan100-net` đã sync (network `303d09fe-a8f0-474c-81b9-20030ffdff38`, subnet `vlan100-subnet` `c56b0b7d-…` pool `[10.100.0.4-10.100.0.4]`, port metadata `network:distributed` `10.100.0.4`, tag `netsync:src=7ac1c886-…`), journal `net-sync-4369203e-…`. Không VM, không network khác; project `proj-a-dst` đã xóa; `ml2_conf.ini` MTU 1400 (đã restore + restart), `m-mtu/m-vlan102/m-vlan104` đã xóa |
 | Nguồn lab-ovsdhcp-1/2 | `vlan100-net` DHCP `.254/.253` (đã dời), subnet v4 có dns `8.8.8.8` + host_route `192.168.99.0/24`, subnet v6 `fd64::/64`; `dhcp-test-net6` DHCP `.254/.253`; `vlan101/102/103/105/107-net`, `proj-a`, `rules-*`, `nm-member` đã xóa; VM `l2test-src .50`, `dhcp-vm1/2` còn (chi tiết: LAB-TEST-DHCPMOVE-20261120.md §4) |
 | Journal | `/root/nm-lab/journals/` trên lab-ovsdhcp-1 (19 file), bản sao `lab-tests/evidence-20261120/journals/` |
+
+## 5. Chạy lại 2026-11-25 (commit 2f23b40)
+
+| Mục | Giá trị |
+|---|---|
+| Tool | commit **`2f23b40`**, venv mới `/opt/neutron-migrate-venv-2f23b40` trên lab-ovsdhcp-1 (chi tiết cài: LAB-TEST-DHCPMOVE-20261120.md §5), `. /root/nm-env2.sh`, chạy từ `/root/nm-lab`. **Tool nguyên bản `$NM` cho mọi lệnh, không dùng harness `nm-notagpost.py`** |
+| Đích | lab-ovnsync-1 `203.0.113.128` như §0; lúc bắt đầu chỉ có `vlan100-net` (sync 20/11) |
+| Network test | nguồn `vlan102-net` `b2b0923f-87d7-4e54-b4d8-2cac706feab2` (`vlan102-subnet` `0e5be251-…` `10.102.0.0/24`, DHCP đã dời `.254/.253`), `vlan103-net` `a92630f2-…` `10.103.0.0/24` (N13), `vlan105-net` `44722410-…` `10.105.0.0/24` (crash/adopt) — 103/105 DHCP chưa dời (WARN mong đợi) |
+| Harness | `/root/kill-before-settags.py KIND net-sync ...`: patch runtime `NeutronOps.set_tags`, tự SIGKILL ngay khi `set_tags(network, …)` được gọi lần đầu — tức **sau** `POST /networks` thành công, **trước** `PUT …/tags` (tool không in dòng nào giữa 2 bước nên `kill-on.py` không dùng được). Code tool không sửa |
+| Log | bản sao ở `lab-tests/evidence-20261125/` (không commit); journal trong `/root/nm-lab/journals/` (+ `journals2/` cho test R10) |
+
+Kết quả: **N4, N5, N6, N8-untagged (crash trước set_tags → rerun adopt + tag), rollback trạng thái chưa tag (R8), R10 (rollback journal cũ không lấy network của lần chạy sau), N13 (R9), N12/L17 (member), L1b-dst: PASS hết. BUG-NS1 hết; OBS-NS3 hết (exit 3 + `aborted`).** Quan sát mới: 2 Low về thông điệp với credential member (OBS-NS5, OBS-NS6), 1 Info (OBS-NS7).
+
+### N4 — Apply tool thật trên vlan102-net (PASS, BUG-NS1 đã hết — R8)
+
+Bước 1 trước: `$NM dhcp-move --src-rc $SRC --network vlan102-net -y` → `.2→.254`, `.3→.253` (LAB-TEST-DHCPMOVE §5 L2).
+
+```
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan102-net --dry-run
+  admin -> admin  vlan102-net  102  1400  create  vlan102-subnet  10.102.0.0/24  yes  10.102.0.2-10.102.0.200  [10.102.0.4]  10.102.0.4  -
+  PLAN: 1 networks to create, 0 matched (skip), 0 warnings   exit=0
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan102-net -y
+```
+
+```
+journal: ./journals/net-sync-fa04d818-d39b-4df9-9a4b-f94eb9483225.json
+[1/1] net=vlan102-net vlan=102 mtu=1400
+  N1 network 104fc444-b8a5-4b37-a519-743cac894479
+  N2 subnet 10.102.0.0/24 7224924a-7097-4229-b822-ffcf72ef77ef pool [10.102.0.4] metadata 10.102.0.4 OK
+  N3 done
+APPLIED: journal ./journals/net-sync-fa04d818-….json   exit=0
+```
+
+Không còn dòng `INFO dest lacks 'tag-creation'`. Kiểm trên đích (lab-ovnsync-1):
+
+```
+$O network show vlan102-net ...   -> vlan / 102 / physnet1 / mtu 1400 / shared False / port_security True / admin_state_up True / project 0a5ad989… (admin) / tags ['netsync:src=b2b0923f-87d7-4e54-b4d8-2cac706feab2'] / created_at 2026-11-24T22:32:51Z
+$O subnet show vlan102-subnet ... -> 10.102.0.0/24 / allocation_pools [{'start': '10.102.0.4', 'end': '10.102.0.4'}] / enable_dhcp True / gateway 10.102.0.1 / dns [] / host_routes [] / tags ['netsync:src=0e5be251-51ab-4714-9579-03c163fda1de']
+$O port list --network vlan102-net --long   -> 17dd79f6-… 10.102.0.4 network:distributed (port duy nhất)
+docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=7224924a-…
+  cidr "10.102.0.0/24"
+  options {classless_static_route="{169.254.169.254/32,10.102.0.4, 0.0.0.0/0,10.102.0.1}", dns_server="{127.0.0.53}", lease_time="43200", mtu="1400", router="10.102.0.1", server_id="10.102.0.1", server_mac="fa:16:3e:41:93:c8"}
+```
+
+Thứ tự API thật (log `neutron-server-uwsgi.log` trên đích, 05:32:51–52): `POST /v2.0/networks (201)` → `PUT /v2.0/networks/104fc444-…/tags (200)` → `POST /v2.0/subnets (201)` → `PUT /v2.0/subnets/7224924a-…/tags (200)` — tags luôn PUT sau create, đúng R8.
+
+### N5 — IPAM đích cạn (PASS)
+
+```
+(đích) $O port create --network vlan102-net p-auto
+  ConflictException: 409: ... No more IP addresses available on network 104fc444-….
+(đích) $O port create --network vlan102-net --fixed-ip ip-address=10.102.0.20 p-fixed20   -> 2da5b675-… 10.102.0.20 ; $O port delete p-fixed20
+```
+
+### N6 — Idempotent (PASS)
+
+```
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan102-net --dry-run
+  admin -> admin  vlan102-net  102  1400  skip (match)  vlan102-subnet  10.102.0.0/24  yes  10.102.0.2-10.102.0.200  [10.102.0.4]  10.102.0.4 (existing)  -
+  PLAN: 0 networks to create, 1 matched (skip), 0 warnings
+  Nothing to create (every selected network already matches on dest).   exit=0
+```
+
+### N8-untagged — Crash giữa create và set_tags, rerun adopt + tag (PASS — R8)
+
+```
+/opt/neutron-migrate-venv-2f23b40/bin/python /root/kill-before-settags.py network net-sync --src-rc $SRC --dst-rc $DST --network vlan105-net -y
+```
+
+```
+journal: ./journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json
+[1/1] net=vlan105-net vlan=105 mtu=1400
+HARNESS: SIGKILL at 05:36:44 before set_tags(network, d3c4ece7-fe02-4a00-9aac-74969545fc26, ['netsync:src=44722410-…'])
+exit=137
+```
+
+Sau kill: journal `in_progress`, `step=network_creating`, `dst.id=None`, history `network_creating 22:36:43.992Z`; `journals/.lock` 7 byte còn lại. Đích: `vlan105-net` `d3c4ece7-…` vlan 105, `tags []`, `subnets []`, `created_at 22:36:44Z` (đúng trạng thái "đã tạo, chưa tag").
+
+```
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan105-net -y          # đúng lệnh cũ
+```
+
+```
+RESUMING journal ./journals/net-sync-6d907764-… (status in_progress, created 2026-11-24T22:36:43.981Z)
+RESUME PLAN ... vlan105-net 105 1400 create ... [10.105.0.4] 10.105.0.4
+[1/1] net=vlan105-net vlan=105 mtu=1400
+  WARN adopting untagged dest network d3c4ece7-fe02-4a00-9aac-74969545fc26 (same name, no subnets, created after the journal)
+  N1 network d3c4ece7-fe02-4a00-9aac-74969545fc26
+  N2 subnet 10.105.0.0/24 02ae19ef-04ab-4513-9372-eab948ab7ff5 pool [10.105.0.4] metadata 10.105.0.4 OK
+  N3 done
+APPLIED   exit=0        journal applied, step done, dst.id d3c4ece7-…
+```
+
+Đích sau: network tags `['netsync:src=44722410-…']` (tool gắn lại — log uwsgi `05:37:07 PUT /v2.0/networks/d3c4ece7-…/tags 200`), subnet `02ae19ef-…` pool `[10.105.0.4-10.105.0.4]` tags `['netsync:src=239d0539-…']`, port `network:distributed 10.105.0.4`. Dọn: `--rollback journals/net-sync-6d907764-….json -y` → `R2 deleted subnet 02ae19ef-…`, `R3 deleted network d3c4ece7-…`, ROLLED BACK, exit 0.
+
+### Rollback trạng thái chưa tag (PASS — R8)
+
+Chạy **trước** khi rerun ở trên (journal `6d907764` còn `network_creating`, đích có network chưa tag):
+
+```
+$NM net-sync --src-rc $SRC --dst-rc $DST --rollback journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json --dry-run
+$NM net-sync --src-rc $SRC --dst-rc $DST --rollback journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json -y
+```
+
+Cả hai:
+
+```
+ROLLBACK PLAN  vlan105-net  105  d3c4ece7-fe02-4a00-9aac-74969545fc26  -  REFUSE
+ERROR  vlan105-net  -  untagged dest network d3c4ece7-… (vlan105-net) may have been created by the interrupted run; if it is the network created by the interrupted run: openstack network set --tag netsync:src=44722410-9091-4798-b9da-1c0defa47b75 d3c4ece7-… and rerun; otherwise delete it
+ERROR: rollback refused; nothing changed   exit=3
+```
+
+Journal vẫn `in_progress`, network trên đích còn nguyên (không xóa mù).
+
+### R10 — Rollback journal kẹt `network_creating` không lấy network của lần chạy sau (PASS)
+
+```
+/opt/neutron-migrate-venv-2f23b40/bin/python /root/kill-before-settags.py network net-sync --src-rc $SRC --dst-rc $DST --network vlan105-net -y
+  journal: ./journals/net-sync-d65b5c66-8f7d-487e-bc28-62be51c6ee0c.json     (J3)
+  HARNESS: SIGKILL at 05:37:45 before set_tags(network, fb72b8d8-…)          history network_creating 22:37:45.007Z
+(đích) $O network delete fb72b8d8-a6ec-4399-8762-b94db37bdf5a                 # người vận hành xóa tay network chưa tag
+# chờ tới 22:39:58Z (> 120 s = ADOPT_SKEW sau bước network_creating của J3)
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan105-net --journal-dir ./journals2 -y     # lần chạy SAU, journal dir khác để không resume J3
+  journal: ./journals2/net-sync-3ab14a7c-cd46-42a2-8f3f-a786cfa5c822.json    (J4)
+  N1 network f0c9d3ba-86d1-47ec-acf3-010f3f1033bb / N2 subnet 10.105.0.0/24 58ba3b85-… pool [10.105.0.4] metadata 10.105.0.4 OK / N3 done / APPLIED   exit=0
+$NM net-sync --src-rc $SRC --dst-rc $DST --rollback journals/net-sync-d65b5c66-8f7d-487e-bc28-62be51c6ee0c.json --dry-run
+  ROLLBACK PLAN  vlan105-net  105  -  -  already deleted      exit=0
+$NM net-sync --src-rc $SRC --dst-rc $DST --rollback journals/net-sync-d65b5c66-8f7d-487e-bc28-62be51c6ee0c.json -y
+  [1/1] net=vlan105-net  already deleted
+  ROLLED BACK   exit=0        J3 status rolled_back
+(đích) vlan105-net f0c9d3ba-… vẫn còn, tags ['netsync:src=44722410-…'], subnet 58ba3b85-…      # network của J4 không bị J3 xóa
+$NM net-sync --src-rc $SRC --dst-rc $DST --rollback journals2/net-sync-3ab14a7c-….json -y     -> R2/R3 deleted, ROLLED BACK (dọn)
+```
+
+Network `f0c9d3ba-…` có đúng tag `netsync:src=<vlan105 src>` + cùng VLAN nhưng `created_at` ngoài cửa sổ `network_creating ± 120 s` của J3 → J3 không nhận là của mình. Đúng R10.
+
+### N13 — MTU bị đích từ chối (PASS, OBS-NS3 đã hết — R9)
+
+Đích: `sed -i 's/^physical_network_mtus = physnet1:1400/physical_network_mtus = physnet1:1300/' /etc/kolla/neutron-server/ml2_conf.ini; systemctl restart kolla-neutron_server-container.service` (backup `/root/ml2_conf.ini.bak-20261125`, API lên lại sau 2 s, container thấy 1300).
+
+```
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan103-net -y
+```
+
+```
+journal: ./journals/net-sync-cdd7dc48-76da-4644-9666-163469607c03.json
+[1/1] net=vlan103-net vlan=103 mtu=1400
+
+ERROR at network vlan103-net (a92630f2-…): dest rejected mtu 1400 for physnet1: BadRequestException: 400: Client Error for url: http://203.0.113.128:9696/v2.0/networks, Invalid input for operation: Requested MTU is too big, maximum is 1300.; raise physical_network_mtus on dest
+  nothing was created on dest; journal ./journals/net-sync-cdd7dc48-….json marked 'aborted' (no rollback needed)
+  fix the cause and rerun the same command
+ERROR: dest rejected the create before anything was created; nothing changed
+exit=3
+```
+
+Journal `status: aborted`, `step network_creating`, `dst.id None`; đích **không** có `vlan103-net` (chỉ `vlan100-net`, `vlan102-net`). Tiền tố lớp một lần (COSM-1 hết). Sau đó:
+
+- `$NM net-sync ... --network vlan103-net --dry-run` → `PLAN: 1 networks to create`, không RESUMING, không conflict, exit 0 (journal aborted không chặn).
+- `$NM net-sync ... --rollback journals/net-sync-cdd7dc48-….json --dry-run` → `vlan103-net 103 - - nothing created (journal aborted)`, exit 0.
+
+Sửa MTU: `cp /root/ml2_conf.ini.bak-20261125 /etc/kolla/neutron-server/ml2_conf.ini; systemctl restart kolla-neutron_server-container.service` → `diff` giống hệt bản gốc (1400), container thấy 1400.
+
+```
+$NM net-sync --src-rc $SRC --dst-rc $DST --network vlan103-net -y        # đúng lệnh cũ
+  journal: ./journals/net-sync-a7a62f11-9d92-43ad-a912-8faa58e8bb5a.json   (journal MỚI, không resume cái aborted)
+  N1 network 5d2d1fa1-1a31-4747-8fcd-2b78d3a2d18b / N2 subnet 10.103.0.0/24 48dfc250-… pool [10.103.0.4] metadata 10.103.0.4 OK / N3 done
+  APPLIED   exit=0
+(đích) vlan103-net 5d2d1fa1-… mtu 1400 vlan 103 tags ['netsync:src=a92630f2-…']; subnet pool [10.103.0.4-10.103.0.4] tags ['netsync:src=c1d8b8d8-…']
+```
+
+Dọn: `--rollback journals/net-sync-a7a62f11-….json -y` → R2/R3 deleted, ROLLED BACK.
+
+### N12/L17 — credential member (PASS về mã thoát; 2 quan sát thông điệp)
+
+User `nm-member` (member project `admin`) trên nguồn → `/root/member-openrc.sh`; `nm-member-dst` (member project `admin`) trên đích → `/root/member-dst-openrc.sh`.
+
+| # | Lệnh | Kết quả |
+|---|---|---|
+| c | `$NM net-sync --src-rc /root/member-openrc.sh --dst-rc $DST --network vlan102-net --dry-run` | PLAN `5716d1dcee5a4ca693d579c22e1a9e01 -> admin  vlan102-net  -  1400  error`, `ERROR vlan102-net - source network type None not supported (only vlan/flat)`, `ERROR: preflight found errors; nothing changed`, **exit=3**, không traceback. Nguyên nhân thật: member không thấy `provider:*` (policy ẩn → `None`), không thấy tên project; tool không nhận ra là thiếu quyền (**OBS-NS5**) |
+| d | `$NM net-sync --src-rc $SRC --dst-rc /root/member-dst-openrc.sh --network vlan102-net -y` | `admin -> ?  vlan102-net ... skip (match)`; `ERROR - - project 'admin' (5716d1dc…): identity API forbidden (403) in dest`; `WARN - - dest has no alive 'OVN Controller agent' / 'OVN Controller Gateway agent': ...`; `ERROR: preflight found errors; nothing changed`, **exit=3**, không traceback. Exit đúng nhưng WARN "no alive OVN agent" là giả (member không list được agent) (**OBS-NS6**) |
+| e | `$NM net-sync --src-rc /root/member-openrc.sh --dst-rc /root/member-dst-openrc.sh --rollback journals/net-sync-fa04d818-….json --dry-run` | ROLLBACK PLAN `vlan102-net 102 104fc444-… 7224924a-… delete 1 subnet(s) + network`, `DRY-RUN: nothing changed`, **exit=0** — member (owner project admin) thấy đủ network/subnet/port nên rollback không cần admin; không chạy `-y` với member |
+
+Dọn: `$O user delete nm-member` (nguồn), `$O user delete nm-member-dst` (đích), xóa 2 file rc.
+
+### L1b-dst — rc đích hỏi mật khẩu, tty EOF (PASS — R14)
+
+```
+python3 /root/pty-answer.py eof -- $NM net-sync --src-rc $SRC --dst-rc /tmp/dst-prompt.sh --network vlan102-net --dry-run
+  OS_PASSWORD for /tmp/dst-prompt.sh:
+  ERROR: rc file /tmp/dst-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD
+  exit=2
+```
+
+### Quan sát mới
+
+| ID | Mức | Mô tả | Repro | Nghi ngờ vị trí |
+|---|---|---|---|---|
+| OBS-NS5 | Low | `--src-rc` member: Neutron ẩn `provider:*` (trả `None`, không 403) và Keystone không cho list project → tool báo `source network type None not supported (only vlan/flat)` và in project id thay tên; exit 3 đúng nhưng thông điệp dẫn sai hướng. Gợi ý: `provider:network_type is None` → ERROR `admin credentials required on the source cloud (provider attributes hidden by policy)` | L17c | `netsync/planner.py` (kiểm type), `netsync/command.py` (resolve project) |
+| OBS-NS6 | Low | `--dst-rc` member: ERROR `identity API forbidden (403) in dest` đúng, nhưng kèm WARN giả `dest has no alive 'OVN Controller agent'...` vì `GET /agents` trả rỗng cho member; nên bỏ WARN khi đã có ERROR 403, hoặc gộp thành `admin credentials required on the dest cloud` | L17d | `netsync/planner.py` P2 |
+| OBS-NS7 | Info | Subnet nguồn không `dns_nameservers` → OVN `DHCP_Options` trên đích `dns_server="{127.0.0.53}"` (resolver của chassis, hành vi OVN/Neutron mặc định); với OVS nguồn VM dùng IP DHCP làm DNS. Nên ghi ở README/IMPACT: không có `dns_nameservers` thì DNS sau migrate đổi nguồn | N4 vlan102 | tài liệu |
+
+### Trạng thái để lại (25/11)
+
+| Cloud | Trạng thái |
+|---|---|
+| Đích lab-ovnsync-1 | **giữ** `vlan100-net` (`303d09fe-…`, như §4) và **`vlan102-net` `104fc444-b8a5-4b37-a519-743cac894479`** (VLAN 102, physnet1, mtu 1400, subnet `vlan102-subnet` `7224924a-…` pool `[10.102.0.4-10.102.0.4]`, port `network:distributed` `10.102.0.4`, tag `netsync:src=b2b0923f-…`, journal `net-sync-fa04d818-…`). Không VM, `vlan103/105-net` đã rollback (0 network tên đó), user `nm-member-dst` đã xóa, `ml2_conf.ini` MTU 1400 (restore từ backup, neutron_server đã restart, container thấy 1400), backup `/root/ml2_conf.ini.bak-20261125` còn |
+| Nguồn lab-ovsdhcp-1/2 | `vlan102-net` DHCP `.254/.253` (đã dời), `vlan100-net` như cũ; `vlan103-net`, `vlan105-net`, `nm-member`, rc tạm đã xóa (chi tiết: LAB-TEST-DHCPMOVE-20261120.md §5) |
+| Journal | `/root/nm-lab/journals/` 27 file (8 mới: dhcp-move `c5884ffd` rolled_back, `316cd2bd` applied, `ede0ac92` rolled_back; net-sync `fa04d818` applied, `cdd7dc48` aborted, `a7a62f11` rolled_back, `6d907764` rolled_back, `d65b5c66` rolled_back), `/root/nm-lab/journals2/net-sync-3ab14a7c-…` rolled_back |
