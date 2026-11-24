@@ -74,6 +74,16 @@ def step1_issue(net, sub, ports) -> Issue | None:
                  network=label(net.name, net.id), subnet=label(sub.name, sub.id))
 
 
+def dns_issue(net, sub) -> Issue:
+    """Lab OBS-NS7: without dns_nameservers, source VMs use the dnsmasq DHCP port IPs as DNS while
+    dest OVN hands out its own default (seen on the lab: dns_server={127.0.0.53})."""
+    return Issue("WARN", f"source subnet {label(sub.name, sub.id)} has no dns_nameservers: on the source VMs use the "
+                         "DHCP port IPs as DNS (dnsmasq), on the dest OVN will hand out its default (ml2 [ovn] "
+                         "dns_servers or the neutron-server host resolv.conf, e.g. 127.0.0.53). Set dns_nameservers "
+                         "on the source subnet before syncing, or configure [ovn] dns_servers on the dest.",
+                 network=label(net.name, net.id), subnet=label(sub.name, sub.id))
+
+
 def host_route_issues(net, sub, ports) -> list[Issue]:
     """WARN when a copied host_route points at a source DHCP/router port, which net-sync does not
     create on dest (review F11)."""
@@ -138,6 +148,8 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
             if i:
                 issues.append(i)
             issues.extend(host_route_issues(net, s, ports))
+            if not s.dns_nameservers and m.action != "skip":
+                issues.append(dns_issue(net, s))
         dst_ports = dst_ops.ports_of(m.dst.id) if m.dst is not None else []
         choices = metadata_ip.choose_all(ports, v4, dst_ports, exclude, skip_first, nl, issues)
 

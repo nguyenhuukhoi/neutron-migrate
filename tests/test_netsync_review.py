@@ -244,3 +244,17 @@ def test_hidden_provider_attributes_mean_member_source_creds(h, capsys):
     out = capsys.readouterr().out
     assert "admin credentials required on the source cloud (provider attributes hidden by policy)" in out
     assert "source network type None" not in out
+
+
+def test_subnet_without_dns_nameservers_warns_in_dry_run(h, capsys):
+    """Lab OBS-NS7: dest OVN would hand out 127.0.0.53 when the source subnet has no dns_nameservers."""
+    net, sub = src_net(h)
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert ("source subnet sub-vlan100-net has no dns_nameservers: on the source VMs use the DHCP port IPs as DNS "
+            "(dnsmasq), on the dest OVN will hand out its default (ml2 [ovn] dns_servers or the neutron-server host "
+            "resolv.conf, e.g. 127.0.0.53). Set dns_nameservers on the source subnet before syncing, or configure "
+            "[ovn] dns_servers on the dest.") in out
+    h.src.subnets_[sub.id].dns_nameservers = ["8.8.8.8"]
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    assert "has no dns_nameservers" not in capsys.readouterr().out
