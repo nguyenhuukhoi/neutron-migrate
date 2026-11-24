@@ -200,9 +200,17 @@ def load_rc(
     if not values.get("OS_PASSWORD") and prompts and _auth_kind(values) == "password":
         if not isatty():
             raise UsageError(f"rc file {path} prompts for password; export OS_PASSWORD")
-        pw = getpass(f"OS_PASSWORD for {path}: ")
-        if pw:
-            values["OS_PASSWORD"] = pw
+        try:
+            pw = getpass(f"OS_PASSWORD for {path}: ")
+        except (EOFError, OSError):  # terminal closed / stdin at EOF (lab BUG-DM3)
+            raise UsageError(f"rc file {path} prompts for password but none could be read from the terminal "
+                             "(EOF); export OS_PASSWORD") from None
+        except KeyboardInterrupt:
+            raise UsageError(f"password prompt for {path} interrupted; export OS_PASSWORD") from None
+        if not pw:
+            raise UsageError(f"rc file {path} prompts for password and an empty password was entered; "
+                             "export OS_PASSWORD")
+        values["OS_PASSWORD"] = pw
     return _validate(creds)
 
 

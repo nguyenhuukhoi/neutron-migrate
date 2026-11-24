@@ -195,3 +195,39 @@ def test_rc_bash_error_includes_redacted_stderr(tmp_path):
     with pytest.raises(UsageError) as ei:
         rc.load_rc(empty, environ={"PATH": os.environ.get("PATH", "")}, bash=bash)
     assert "exported no OS_* variables; bash stderr: only-stderr" in str(ei.value)
+
+
+def test_rc_prompting_file_tty_eof_exits_2(tmp_path):
+    """Lab BUG-DM3: getpass hits EOF (pty closed) -> clear exit 2, no EOFError traceback."""
+    bash = real_bash(tmp_path)
+    path = write(tmp_path, PROMPT_RC)
+
+    def eof(prompt):
+        raise EOFError()
+
+    with pytest.raises(UsageError) as ei:
+        rc.load_rc(path, environ={"PATH": os.environ.get("PATH", "")}, isatty=lambda: True, getpass=eof, bash=bash)
+    assert ei.value.exit_code == 2 and "none could be read from the terminal (EOF); export OS_PASSWORD" in str(ei.value)
+    with pytest.raises(UsageError):
+        rc.load_rc(path, environ={"PATH": os.environ.get("PATH", "")}, isatty=lambda: True, getpass=lambda p: "",
+                   bash=bash)
+
+
+def test_rc_prompt_eof_through_cli_exit_2(h, capsys, monkeypatch):
+    """Same through the CLI with the real rc loader (Runtime.load_rc default)."""
+    from neutron_migrate.runtime import _default_load_rc
+
+    bash = real_bash(h.tmp)
+    path = write(h.tmp, PROMPT_RC)
+    h.rt.load_rc = _default_load_rc
+    h.rt.bash = bash
+    h.rt.environ = {"PATH": os.environ.get("PATH", "")}
+    h.rt.isatty = lambda: True
+
+    def eof(prompt):
+        raise EOFError()
+
+    h.rt.getpass = eof
+    assert h.run("dhcp-move", "--src-rc", path, "--network", "x", "--dry-run") == 2
+    cap = capsys.readouterr()
+    assert "export OS_PASSWORD" in cap.out and cap.err == ""
