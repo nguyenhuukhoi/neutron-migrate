@@ -156,3 +156,38 @@ def test_exclude_option_changes_plan(h, capsys):
     assert h.src.port(t["p1"].id).fixed_ips[0]["ip_address"] == "10.0.0.248"
     assert h.src.port(t["p2"].id).fixed_ips[0]["ip_address"] == "10.0.0.247"
     assert h.journal()["selection"]["exclude"] == ["10.0.0.249", "10.0.0.250-10.0.0.254"]
+
+
+def test_err_text_has_class_name_once():
+    import requests
+    from openstack import exceptions
+
+    from neutron_migrate.common import err_text
+
+    r = requests.Response()
+    r.status_code = 409
+    r._content = b'{"NeutronError": {"message": "IP address 10.0.0.254 already allocated"}}'
+    r.headers["content-type"] = "application/json"
+    r.url = "http://neutron:9696/v2.0/ports/p"
+    try:
+        exceptions.raise_from_response(r)
+    except exceptions.ConflictException as exc:
+        text = err_text(exc)
+    assert text.startswith("ConflictException: ") and "ConflictException: ConflictException" not in text
+    assert err_text(ValueError("bad")) == "ValueError: bad"
+
+
+def test_resume_gap_not_measured_from_old_removed_at(h, capsys):
+    """Lab COSM-2: a rerun that only verifies must not report now - old removed_at as a DHCP gap."""
+    two_agent_network(h)
+    crash_once(h.src, "add_agent", before=False)  # added + adopted, journal still 'removed'
+    assert h.dhcp("--network", "net-a", "-y") == 4
+    h.clock.t += 300  # operator reruns 5 minutes later (agents keep heartbeating)
+    capsys.readouterr()
+    assert h.dhcp("--network", "net-a", "-y", "--pause", "0", "--heartbeat-max-age", "3600") == 0
+    out = capsys.readouterr().out
+    assert "DHCP gap on net1 not measured: agent removed in an earlier run" in out
+    assert "300." not in out
+    ports = h.journal()["ports"]
+    assert ports[0]["apply"]["gap_seconds"] is None
+    assert ports[1]["apply"]["gap_seconds"] is not None  # second port fully cycled in this run

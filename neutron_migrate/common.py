@@ -58,4 +58,10 @@ def admin_required(scope: str) -> Iterator[None]:
 
 
 def err_text(exc: BaseException) -> str:
-    return display.redact(f"{type(exc).__name__}: {exc}")
+    """'<Class>: <message>' once; SDK HttpException messages already start with the class name
+    (lab COSM-1: 'ConflictException: ConflictException: 409 ...')."""
+    name = type(exc).__name__
+    text = str(exc)
+    if not text.startswith(f"{name}:"):
+        text = f"{name}: {text}"
+    return display.redact(text)

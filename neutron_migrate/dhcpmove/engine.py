@@ -337,12 +337,20 @@ class Engine:
         t = self.rt.time()
         st = e.setdefault(self.key, {})
         st["active_at"] = jmod.iso(t)
-        removed = self._removed_ts.get(e["port_id"]) or jmod.parse_iso(st.get("removed_at"))
-        added = self._added_ts.get(e["port_id"]) or jmod.parse_iso(st.get("added_at")) or start
-        gap = round(t - removed, 1) if removed else None
-        st["gap_seconds"] = gap
-        gap_txt = f"{gap:.1f}s" if gap is not None else "unknown"
-        out(f"  P4 ACTIVE after {t - added:.1f}s (DHCP gap on {agent['host']}: {gap_txt} API-observed)")
+        # the gap is only measured when remove happened in this run; on resume the old removed_at
+        # would make "now - removed_at" look like a gap (lab COSM-2)
+        removed = self._removed_ts.get(e["port_id"])
+        added = self._added_ts.get(e["port_id"]) or start
+        if removed:
+            gap = round(t - removed, 1)
+            st["gap_seconds"] = gap
+            gap_txt = f"{gap:.1f}s"
+            out(f"  P4 ACTIVE after {t - added:.1f}s (DHCP gap on {agent['host']}: {gap_txt} API-observed)")
+        else:
+            st["gap_seconds"] = None
+            gap_txt = "not measured (removed in an earlier run)"
+            out(f"  P4 ACTIVE after {t - added:.1f}s (DHCP gap on {agent['host']} not measured: agent removed in "
+                f"an earlier run at {st.get('removed_at') or '?'})")
         if self.opts.verify_cmd:
             cmd = verify.render_verify_cmd(self.opts.verify_cmd, e, self.dst(e))
             rc = self.rt.run_cmd(cmd, self.opts.verify_timeout)
