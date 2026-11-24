@@ -1,0 +1,39 @@
+### L1b-2 pty, EOF (^D) at the prompt
+OS_PASSWORD for /tmp/rc-prompt.sh: 
+HARNESS: sent 'eof' to the pty
+ERROR: rc file /tmp/rc-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD
+HARNESS: child rc=2
+exit=2
+### L1b-3 pty, empty answer
+OS_PASSWORD for /tmp/rc-prompt.sh: 
+HARNESS: sent 'empty' to the pty
+
+ERROR: rc file /tmp/rc-prompt.sh prompts for password and an empty password was entered; export OS_PASSWORD
+HARNESS: child rc=2
+exit=2
+### L1b-4 pty, Ctrl-C at the prompt
+OS_PASSWORD for /tmp/rc-prompt.sh: 
+HARNESS: sent 'intr' to the pty
+ERROR: password prompt for /tmp/rc-prompt.sh interrupted; export OS_PASSWORD
+HARNESS: child rc=2
+exit=2
+### L1b-5 pty, wrong password typed (prompt path sanity)
+HARNESS: sent 'text:wrongpass' to the pty
+
+ERROR: source cloud: authentication failed: The request you have made requires authentication. (HTTP 401) (Request-ID: req-df67b2ec-e539-4103-bcd4-5fd2049c0303)
+HARNESS: child rc=3
+exit=3
+### L1b-6 net-sync dst rc prompt, EOF
+OS_PASSWORD for /tmp/dst-prompt.sh: 
+HARNESS: sent 'eof' to the pty
+ERROR: rc file /tmp/dst-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD
+HARNESS: child rc=2
+exit=2
+### L1b-7 20/11 repro: printf wrongpass | script (util-linux 2.39.3)
+wrongpass
+OS_PASSWORD for /tmp/rc-prompt.sh: ERROR: rc file /tmp/rc-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD
+exit=2
+### L1b-8 printf newline | script
+
+OS_PASSWORD for /tmp/rc-prompt.sh: ERROR: rc file /tmp/rc-prompt.sh prompts for password but none could be read from the terminal (EOF); export OS_PASSWORD
+exit=2

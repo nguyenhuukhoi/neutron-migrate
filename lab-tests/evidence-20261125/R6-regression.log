@@ -1,0 +1,97 @@
+watch started on lab-ovsdhcp-1
+watch started on lab-ovsdhcp-2
+### R6a rollback journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json (.254/.253 -> .2/.3)
+dhcp-move ROLLBACK  journal=journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json  cloud=http://203.0.113.211:5000  mode=apply
+
+ROLLBACK PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP    TARGET IP   STEP
+-------  -----------  --------------  ------------------------------------  -------------  ------------  ----------  ---------
+admin    vlan102-net  vlan102-subnet  1d64ee8b-ba5d-4420-b488-43aef0679cba  lab-ovsdhcp-2  10.102.0.253  10.102.0.3  applied/-
+admin    vlan102-net  vlan102-subnet  730bb063-1cd4-4aba-8018-647d43257ec5  lab-ovsdhcp-1  10.102.0.254  10.102.0.2  applied/-
+[1/2] net=vlan102-net (b2b0923f-87d7-4e54-b4d8-2cac706feab2) port=1d64ee8b-ba5d-4420-b488-43aef0679cba agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.102.0.253 -> 10.102.0.3  rev 9->10
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+  pause 5s
+[2/2] net=vlan102-net (b2b0923f-87d7-4e54-b4d8-2cac706feab2) port=730bb063-1cd4-4aba-8018-647d43257ec5 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.102.0.254 -> 10.102.0.2  rev 9->10
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+
+ROLLED BACK: 2 ports; journal journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json
+exit=0
+== lab-ovsdhcp-1
+tap730bb063-1c   UNKNOWN        169.254.169.254/32 10.102.0.2/24 
+dnsmasq container: neutron_dhcp_agent_dnsmasq_qdhcp-b2b0923f-87d7-4e54-b4d8-2cac706feab2
+dnsmasq listen: 0.0.0.0:67 10.102.0.2:53 127.0.0.1:53 169.254.169.254:53 [::1]:53 [fe80::f816:3eff:fe20:c5b0]%tap730bb063-1c:53 
+== lab-ovsdhcp-2
+tap1d64ee8b-ba   UNKNOWN        169.254.169.254/32 10.102.0.3/24 
+dnsmasq container: neutron_dhcp_agent_dnsmasq_qdhcp-b2b0923f-87d7-4e54-b4d8-2cac706feab2
+dnsmasq listen: 0.0.0.0:67 10.102.0.3:53 127.0.0.1:53 169.254.169.254:53 [::1]:53 [fe80::f816:3eff:fe6f:b5f2]%tap1d64ee8b-ba:53 
+1d64ee8b-ba5d-4420-b488-43aef0679cba [{'subnet_id': '0e5be251-51ab-4714-9579-03c163fda1de', 'ip_address': '10.102.0.3'}] ACTIVE
+730bb063-1cd4-4aba-8018-647d43257ec5 [{'subnet_id': '0e5be251-51ab-4714-9579-03c163fda1de', 'ip_address': '10.102.0.2'}] ACTIVE
+### R6b apply -y (.2/.3 -> .254/.253)
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=apply
+
+PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  -----------  --------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    vlan102-net  vlan102-subnet  730bb063-1cd4-4aba-8018-647d43257ec5  lab-ovsdhcp-1  10.102.0.2  10.102.0.254  -
+admin    vlan102-net  vlan102-subnet  1d64ee8b-ba5d-4420-b488-43aef0679cba  lab-ovsdhcp-2  10.102.0.3  10.102.0.253  10.102.0.254: taken by DHCP port 730bb063-1cd4-4aba-8018-647d43257ec5 in this plan
+PLAN: 2 ports to change, 0 skipped, 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT  REASON
+-----  -----------  ------  ----  -------------------------------------------------------------------------------------
+WARN   vlan102-net  -       -     provider vlan network: physical devices may use the top addresses; consider --exclude
+
+journal: ./journals/dhcp-move-316cd2bd-ada7-45e4-9712-2aa8fe47367e.json
+[1/2] net=vlan102-net (b2b0923f-87d7-4e54-b4d8-2cac706feab2) port=730bb063-1cd4-4aba-8018-647d43257ec5 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.102.0.2 -> 10.102.0.254  rev 14->15
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-1: 6.9s API-observed)
+  pause 5s
+[2/2] net=vlan102-net (b2b0923f-87d7-4e54-b4d8-2cac706feab2) port=1d64ee8b-ba5d-4420-b488-43aef0679cba agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.102.0.3 -> 10.102.0.253  rev 14->15
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.6s (DHCP gap on lab-ovsdhcp-2: 6.9s API-observed)
+
+APPLIED: 2 ports; journal ./journals/dhcp-move-316cd2bd-ada7-45e4-9712-2aa8fe47367e.json
+rollback: neutron-migrate dhcp-move --src-rc /opt/ovsdhcp/admin-openrc.sh --rollback ./journals/dhcp-move-316cd2bd-ada7-45e4-9712-2aa8fe47367e.json -y
+exit=0
+== lab-ovsdhcp-1
+tap730bb063-1c   UNKNOWN        169.254.169.254/32 10.102.0.254/24 
+dnsmasq container: neutron_dhcp_agent_dnsmasq_qdhcp-b2b0923f-87d7-4e54-b4d8-2cac706feab2
+dnsmasq listen: 0.0.0.0:67 10.102.0.254:53 127.0.0.1:53 169.254.169.254:53 [::1]:53 [fe80::f816:3eff:fe20:c5b0]%tap730bb063-1c:53 
+== lab-ovsdhcp-2
+tap1d64ee8b-ba   UNKNOWN        10.102.0.253/24 169.254.169.254/32 
+dnsmasq container: neutron_dhcp_agent_dnsmasq_qdhcp-b2b0923f-87d7-4e54-b4d8-2cac706feab2
+dnsmasq listen: 0.0.0.0:67 10.102.0.253:53 127.0.0.1:53 169.254.169.254:53 [::1]:53 [fe80::f816:3eff:fe6f:b5f2]%tap1d64ee8b-ba:53 
+1d64ee8b-ba5d-4420-b488-43aef0679cba [{'subnet_id': '0e5be251-51ab-4714-9579-03c163fda1de', 'ip_address': '10.102.0.253'}] ACTIVE
+730bb063-1cd4-4aba-8018-647d43257ec5 [{'subnet_id': '0e5be251-51ab-4714-9579-03c163fda1de', 'ip_address': '10.102.0.254'}] ACTIVE
+watch stopped on lab-ovsdhcp-1
+watch stopped on lab-ovsdhcp-2
+### watch logs
+05:46:52.391 lab-ovsdhcp-1 ns=[tap730bb063-1c  169.254.169.254/32 10.102.0.254/24 ] dnsmasq_ctr=1 listen53=[10.102.0.254:53 ]
+05:47:10.677 lab-ovsdhcp-1 ns=[NONE] dnsmasq_ctr=0 listen53=[NONE]
+05:47:16.124 lab-ovsdhcp-1 ns=[tap730bb063-1c  169.254.169.254/32 10.102.0.2/24 ] dnsmasq_ctr=0 listen53=[NONE]
+05:47:17.735 lab-ovsdhcp-1 ns=[tap730bb063-1c  169.254.169.254/32 10.102.0.2/24 ] dnsmasq_ctr=1 listen53=[10.102.0.2:53 ]
+05:47:24.059 lab-ovsdhcp-1 ns=[NONE] dnsmasq_ctr=1 listen53=[NONE]
+05:47:24.792 lab-ovsdhcp-1 ns=[NONE] dnsmasq_ctr=0 listen53=[NONE]
+05:47:28.582 lab-ovsdhcp-1 ns=[tap730bb063-1c  169.254.169.254/32 10.102.0.254/24 ] dnsmasq_ctr=0 listen53=[NONE]
+05:47:30.127 lab-ovsdhcp-1 ns=[tap730bb063-1c  169.254.169.254/32 10.102.0.254/24 ] dnsmasq_ctr=1 listen53=[10.102.0.254:53 ]
+05:46:54.151 lab-ovsdhcp-2 ns=[tap1d64ee8b-ba  10.102.0.253/24 169.254.169.254/32 ] dnsmasq_ctr=1 listen53=[10.102.0.253:53 ]
+05:46:57.890 lab-ovsdhcp-2 ns=[NONE] dnsmasq_ctr=0 listen53=[NONE]
+05:47:02.336 lab-ovsdhcp-2 ns=[tap1d64ee8b-ba  169.254.169.254/32 10.102.0.3/24 ] dnsmasq_ctr=0 listen53=[NONE]
+05:47:03.855 lab-ovsdhcp-2 ns=[tap1d64ee8b-ba  169.254.169.254/32 10.102.0.3/24 ] dnsmasq_ctr=1 listen53=[10.102.0.3:53 ]
+05:47:36.768 lab-ovsdhcp-2 ns=[NONE] dnsmasq_ctr=1 listen53=[NONE]
+05:47:37.492 lab-ovsdhcp-2 ns=[NONE] dnsmasq_ctr=0 listen53=[NONE]
+05:47:41.060 lab-ovsdhcp-2 ns=[tap1d64ee8b-ba  10.102.0.253/24 169.254.169.254/32 ] dnsmasq_ctr=0 listen53=[NONE]
+05:47:43.320 lab-ovsdhcp-2 ns=[tap1d64ee8b-ba  10.102.0.253/24 169.254.169.254/32 ] dnsmasq_ctr=1 listen53=[10.102.0.253:53 ]
+apply journal=journals/dhcp-move-316cd2bd-ada7-45e4-9712-2aa8fe47367e.json
+rollback journal status: rolled_back [('730bb063', 'restored', 6.8), ('1d64ee8b', 'restored', 6.8)]
+apply journal status: applied [('730bb063', 'applied', 6.9), ('1d64ee8b', 'applied', 6.9)]

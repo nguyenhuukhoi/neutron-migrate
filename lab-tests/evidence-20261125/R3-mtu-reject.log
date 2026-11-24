@@ -1,0 +1,39 @@
+### N13 apply with dest MTU 1300
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION  SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP  WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------  --------------  -------------  ----  -----------------------  ------------  -----------  ----------------
+admin -> admin              vlan103-net  103   1400  create  vlan103-subnet  10.103.0.0/24  yes   10.103.0.2-10.103.0.200  [10.103.0.4]  10.103.0.4   -
+PLAN: 1 networks to create, 0 matched (skip), 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET          REASON
+-----  -----------  --------------  -----------------------------------------------------------------------------
+WARN   vlan103-net  vlan103-subnet  source DHCP ports not relocated (run dhcp-move first): 10.103.0.2, 10.103.0.3
+
+journal: ./journals/net-sync-cdd7dc48-76da-4644-9666-163469607c03.json
+[1/1] net=vlan103-net vlan=103 mtu=1400
+
+ERROR at network vlan103-net (a92630f2-7772-4ef4-abd7-8513770450b6): dest rejected mtu 1400 for physnet1: BadRequestException: 400: Client Error for url: http://203.0.113.128:9696/v2.0/networks, Invalid input for operation: Requested MTU is too big, maximum is 1300.; raise physical_network_mtus on dest
+  nothing was created on dest; journal ./journals/net-sync-cdd7dc48-76da-4644-9666-163469607c03.json marked 'aborted' (no rollback needed)
+  fix the cause and rerun the same command
+ERROR: dest rejected the create before anything was created; nothing changed
+exit=3
+journal=journals/net-sync-cdd7dc48-76da-4644-9666-163469607c03.json
+status: aborted | step: network_creating | dst.id: None | error: dest rejected mtu 1400 for physnet1: BadRequestException: 400: Client Error for url: http://203.0.113.128:9696/v2.0/networks, Invalid input for operation: Requested MTU is too big, maximum is 1300.; raise physical_network_mtus on dest
+### dry-run after abort (must not resume/conflict)
+PLAN: 1 networks to create, 0 matched (skip), 1 warnings
+DRY-RUN: nothing changed. Apply with the same command and -y instead of --dry-run.
+exit=0
+### rollback of aborted journal
+ROLLBACK PLAN
+NETWORK      VLAN  DST NETWORK  DST SUBNETS  ACTION
+-----------  ----  -----------  -----------  ---------------------------------
+vlan103-net  103   -            -            nothing created (journal aborted)
+
+DRY-RUN: nothing changed. Roll back with the same command and -y.
+exit=0
+dest networks:
+vlan102-net ['7224924a-7097-4229-b822-ffcf72ef77ef']
+vlan100-net ['c56b0b7d-cff4-4106-b895-bd95d73a7d3b']

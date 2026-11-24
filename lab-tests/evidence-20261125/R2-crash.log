@@ -1,0 +1,59 @@
+### 2a crash before set_tags(network)
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION  SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP  WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------  --------------  -------------  ----  -----------------------  ------------  -----------  ----------------
+admin -> admin              vlan105-net  105   1400  create  vlan105-subnet  10.105.0.0/24  yes   10.105.0.2-10.105.0.200  [10.105.0.4]  10.105.0.4   -
+PLAN: 1 networks to create, 0 matched (skip), 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET          REASON
+-----  -----------  --------------  -----------------------------------------------------------------------------
+WARN   vlan105-net  vlan105-subnet  source DHCP ports not relocated (run dhcp-move first): 10.105.0.2, 10.105.0.3
+
+journal: ./journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json
+[1/1] net=vlan105-net vlan=105 mtu=1400
+HARNESS: SIGKILL at 05:36:44 before set_tags(network, d3c4ece7-fe02-4a00-9aac-74969545fc26, ['netsync:src=44722410-9091-4798-b9da-1c0defa47b75'])
+exit=137
+bash: line 1: 2490292 Killed                  /opt/neutron-migrate-venv-2f23b40/bin/python /root/kill-before-settags.py network net-sync --src-rc $SRC --dst-rc $DST --network vlan105-net -y
+journal=journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json
+status: in_progress | step: network_creating | dst.id: None | created_at: 2026-11-24T22:36:43.981Z
+history: [('network_creating', '2026-11-24T22:36:43.992Z')]
+-rw------- 1 root root 7 Nov 25 05:36 journals/.lock
+### 2b rollback dry-run of the untagged state
+net-sync ROLLBACK  journal=journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json  dst=http://203.0.113.128:5000  mode=dry-run
+
+ROLLBACK PLAN
+NETWORK      VLAN  DST NETWORK                           DST SUBNETS  ACTION
+-----------  ----  ------------------------------------  -----------  ------
+vlan105-net  105   d3c4ece7-fe02-4a00-9aac-74969545fc26  -            REFUSE
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  REASON
+-----  -----------  ------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ERROR  vlan105-net  -       untagged dest network d3c4ece7-fe02-4a00-9aac-74969545fc26 (vlan105-net) may have been created by the interrupted run; if it is the network created by the interrupted run: openstack network set --tag netsync:src=44722410-9091-4798-b9da-1c0defa47b75 d3c4ece7-fe02-4a00-9aac-74969545fc26 and rerun; otherwise delete it
+ERROR: rollback refused; nothing changed
+exit=3
+### 2b rollback -y
+net-sync ROLLBACK  journal=journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json  dst=http://203.0.113.128:5000  mode=apply
+
+ROLLBACK PLAN
+NETWORK      VLAN  DST NETWORK                           DST SUBNETS  ACTION
+-----------  ----  ------------------------------------  -----------  ------
+vlan105-net  105   d3c4ece7-fe02-4a00-9aac-74969545fc26  -            REFUSE
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  REASON
+-----  -----------  ------  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ERROR  vlan105-net  -       untagged dest network d3c4ece7-fe02-4a00-9aac-74969545fc26 (vlan105-net) may have been created by the interrupted run; if it is the network created by the interrupted run: openstack network set --tag netsync:src=44722410-9091-4798-b9da-1c0defa47b75 d3c4ece7-fe02-4a00-9aac-74969545fc26 and rerun; otherwise delete it
+ERROR: rollback refused; nothing changed
+exit=3
+status after rollback attempt: in_progress
+2026-11-24T22:36:44Z
+d3c4ece7-fe02-4a00-9aac-74969545fc26
+vlan105-net
+105
+[]
+[]
+2026-11-24T22:36:51Z

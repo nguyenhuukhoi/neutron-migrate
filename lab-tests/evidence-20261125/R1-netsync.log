@@ -1,0 +1,75 @@
+### N-dry
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=dry-run
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION  SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP  WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------  --------------  -------------  ----  -----------------------  ------------  -----------  ----------------
+admin -> admin              vlan102-net  102   1400  create  vlan102-subnet  10.102.0.0/24  yes   10.102.0.2-10.102.0.200  [10.102.0.4]  10.102.0.4   -
+PLAN: 1 networks to create, 0 matched (skip), 0 warnings
+
+DRY-RUN: nothing changed. Apply with the same command and -y instead of --dry-run.
+exit=0
+### N4 apply
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION  SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP  WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------  --------------  -------------  ----  -----------------------  ------------  -----------  ----------------
+admin -> admin              vlan102-net  102   1400  create  vlan102-subnet  10.102.0.0/24  yes   10.102.0.2-10.102.0.200  [10.102.0.4]  10.102.0.4   -
+PLAN: 1 networks to create, 0 matched (skip), 0 warnings
+
+journal: ./journals/net-sync-fa04d818-d39b-4df9-9a4b-f94eb9483225.json
+[1/1] net=vlan102-net vlan=102 mtu=1400
+  N1 network 104fc444-b8a5-4b37-a519-743cac894479
+  N2 subnet 10.102.0.0/24 7224924a-7097-4229-b822-ffcf72ef77ef pool [10.102.0.4] metadata 10.102.0.4 OK
+  N3 done
+
+APPLIED: journal ./journals/net-sync-fa04d818-d39b-4df9-9a4b-f94eb9483225.json
+rollback: neutron-migrate net-sync --src-rc /opt/ovsdhcp/admin-openrc.sh --dst-rc /root/dst-openrc.sh --rollback ./journals/net-sync-fa04d818-d39b-4df9-9a4b-f94eb9483225.json -y
+manual checks on dest:
+  docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=7224924a-7097-4229-b822-ffcf72ef77ef   # expect classless_static_route with 169.254.169.254/32,10.102.0.4 and server_id=10.102.0.1
+  on a dest compute with a VM of the network: ip netns exec ovnmeta-104fc444-b8a5-4b37-a519-743cac894479 ip -br addr
+exit=0
+### N6 idempotent dry-run
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=dry-run
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION        SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP            WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------------  --------------  -------------  ----  -----------------------  ------------  ---------------------  ----------------
+admin -> admin              vlan102-net  102   1400  skip (match)  vlan102-subnet  10.102.0.0/24  yes   10.102.0.2-10.102.0.200  [10.102.0.4]  10.102.0.4 (existing)  -
+PLAN: 0 networks to create, 1 matched (skip), 0 warnings
+
+Nothing to create (every selected network already matches on dest).
+exit=0
+True
+2026-11-24T22:32:51Z
+104fc444-b8a5-4b37-a519-743cac894479
+1400
+True
+0a5ad989318448b89f8ab5fd0b68c77f
+vlan
+physnet1
+102
+False
+['netsync:src=b2b0923f-87d7-4e54-b4d8-2cac706feab2']
+--subnet
+[{'start': '10.102.0.4', 'end': '10.102.0.4'}]
+10.102.0.0/24
+[]
+True
+10.102.0.1
+[]
+7224924a-7097-4229-b822-ffcf72ef77ef
+['netsync:src=0e5be251-51ab-4714-9579-03c163fda1de']
+--ports
+17dd79f6-4bd6-43fa-8ed4-ac07d0853856 [{'subnet_id': '7224924a-7097-4229-b822-ffcf72ef77ef', 'ip_address': '10.102.0.4'}] network:distributed
+--dhcp_options
+_uuid               : 03c87221-4d1c-4aca-bec0-43a0c1680b91
+cidr                : "10.102.0.0/24"
+external_ids        : {"neutron:network_id"="104fc444-b8a5-4b37-a519-743cac894479", "neutron:revision_number"="0", subnet_id="7224924a-7097-4229-b822-ffcf72ef77ef"}
+options             : {classless_static_route="{169.254.169.254/32,10.102.0.4, 0.0.0.0/0,10.102.0.1}", dns_server="{127.0.0.53}", lease_time="43200", mtu="1400", router="10.102.0.1", server_id="10.102.0.1", server_mac="fa:16:3e:41:93:c8"}
+### N5 ipam
+ConflictException: 409: Client Error for url: http://203.0.113.128:9696/v2.0/ports, No more IP addresses available on network 104fc444-b8a5-4b37-a519-743cac894479.
+[{'subnet_id': '7224924a-7097-4229-b822-ffcf72ef77ef', 'ip_address': '10.102.0.20'}]
+2da5b675-9336-4692-8504-25daae504034
+cleanup rc=0

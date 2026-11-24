@@ -1,0 +1,65 @@
+### L17a dhcp-move member dry-run
+dhcp-move  cloud=http://203.0.113.211:5000  user=nm-member  project=admin  mode=dry-run
+ERROR: admin credentials required on the source cloud: ForbiddenException: 403: Client Error for url: http://203.0.113.211:9696/v2.0/networks/b2b0923f-87d7-4e54-b4d8-2cac706feab2/dhcp-agents, rule:get_dhcp-agents is disallowed by policy
+exit=3
+### L17b dhcp-move member -y
+dhcp-move  cloud=http://203.0.113.211:5000  user=nm-member  project=admin  mode=apply
+ERROR: admin credentials required on the source cloud: ForbiddenException: 403: Client Error for url: http://203.0.113.211:9696/v2.0/networks/b2b0923f-87d7-4e54-b4d8-2cac706feab2/dhcp-agents, rule:get_dhcp-agents is disallowed by policy
+exit=3
+### L17c net-sync member source dry-run
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=dry-run
+
+PLAN
+SRC PROJECT -> DST PROJECT                 NETWORK      VLAN  MTU   ACTION  SUBNET  CIDR  DHCP  SRC POOLS  DST POOL  METADATA IP  WHY NOT FIRST IP
+-----------------------------------------  -----------  ----  ----  ------  ------  ----  ----  ---------  --------  -----------  ----------------
+5716d1dcee5a4ca693d579c22e1a9e01 -> admin  vlan102-net  -     1400  error   -       -     -     -          -         -            -
+PLAN: 0 networks to create, 0 matched (skip), 0 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  REASON
+-----  -----------  ------  -------------------------------------------------------
+ERROR  vlan102-net  -       source network type None not supported (only vlan/flat)
+ERROR: preflight found errors; nothing changed
+exit=3
+### L17d net-sync member dest -y
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION        SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP            WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------------  --------------  -------------  ----  -----------------------  ------------  ---------------------  ----------------
+admin -> ?                  vlan102-net  102   1400  skip (match)  vlan102-subnet  10.102.0.0/24  yes   10.102.0.2-10.102.0.200  [10.102.0.4]  10.102.0.4 (existing)  -
+PLAN: 0 networks to create, 1 matched (skip), 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK  SUBNET  REASON
+-----  -------  ------  -------------------------------------------------------------------------------------------------------------------------------------------------
+ERROR  -        -       project 'admin' (5716d1dcee5a4ca693d579c22e1a9e01): identity API forbidden (403) in dest
+WARN   -        -       dest has no alive 'OVN Controller agent' / 'OVN Controller Gateway agent': no network:distributed port expected; verify step will only check pool
+ERROR: preflight found errors; nothing changed
+exit=3
+### L17e net-sync member source --rollback
+net-sync ROLLBACK  journal=journals/net-sync-fa04d818-d39b-4df9-9a4b-f94eb9483225.json  dst=http://203.0.113.128:5000  mode=dry-run
+
+ROLLBACK PLAN
+NETWORK      VLAN  DST NETWORK                           DST SUBNETS                           ACTION
+-----------  ----  ------------------------------------  ------------------------------------  ----------------------------
+vlan102-net  102   104fc444-b8a5-4b37-a519-743cac894479  7224924a-7097-4229-b822-ffcf72ef77ef  delete 1 subnet(s) + network
+
+DRY-RUN: nothing changed. Roll back with the same command and -y.
+exit=0
+### L17f dhcp-move member --rollback
+dhcp-move ROLLBACK  journal=journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json  cloud=http://203.0.113.211:5000  mode=dry-run
+
+ROLLBACK PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP    TARGET IP   STEP
+-------  -----------  --------------  ------------------------------------  -------------  ------------  ----------  ---------
+admin    vlan102-net  vlan102-subnet  1d64ee8b-ba5d-4420-b488-43aef0679cba  lab-ovsdhcp-2  10.102.0.253  10.102.0.3  applied/-
+admin    vlan102-net  vlan102-subnet  730bb063-1cd4-4aba-8018-647d43257ec5  lab-ovsdhcp-1  10.102.0.254  10.102.0.2  applied/-
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT                                  REASON
+-----  -----------  ------  ------------------------------------  --------------------
+ERROR  vlan102-net  -       1d64ee8b-ba5d-4420-b488-43aef0679cba  DHCP agent not found
+ERROR  vlan102-net  -       730bb063-1cd4-4aba-8018-647d43257ec5  DHCP agent not found
+ERROR: rollback preflight found errors; nothing changed
+exit=3

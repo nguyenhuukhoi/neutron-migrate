@@ -1,0 +1,38 @@
+waiting until >120 s after J3 network_creating (22:37:45Z)
+2026-11-24T22:39:58Z
+### 2e-3 later run J4 in another journal dir creates a tagged vlan105-net
+journal: ./journals2/net-sync-3ab14a7c-cd46-42a2-8f3f-a786cfa5c822.json
+  N1 network f0c9d3ba-86d1-47ec-acf3-010f3f1033bb
+  N2 subnet 10.105.0.0/24 58ba3b85-70a0-48e1-bce3-b238043fda29 pool [10.105.0.4] metadata 10.105.0.4 OK
+  N3 done
+APPLIED: journal ./journals2/net-sync-3ab14a7c-cd46-42a2-8f3f-a786cfa5c822.json
+exit=0
+J4=journals2/net-sync-3ab14a7c-cd46-42a2-8f3f-a786cfa5c822.json
+### 2e-4 rollback J3 (stuck network_creating) must NOT take J4 network
+
+ROLLBACK PLAN
+NETWORK      VLAN  DST NETWORK  DST SUBNETS  ACTION
+-----------  ----  -----------  -----------  ---------------
+vlan105-net  105   -            -            already deleted
+
+DRY-RUN: nothing changed. Roll back with the same command and -y.
+exit=0
+vlan105-net  105   -            -            already deleted
+[1/1] net=vlan105-net  already deleted
+
+ROLLED BACK: journal journals/net-sync-d65b5c66-8f7d-487e-bc28-62be51c6ee0c.json
+exit=0
+J3 status: rolled_back
+### dest after J3 rollback (from source node, dst rc)
+f0c9d3ba-86d1-47ec-acf3-010f3f1033bb
+['58ba3b85-70a0-48e1-bce3-b238043fda29']
+['netsync:src=44722410-9091-4798-b9da-1c0defa47b75']
+### 2e-5 rollback J4 to clean
+  R2 deleted subnet 58ba3b85-70a0-48e1-bce3-b238043fda29 (10.105.0.0/24)
+  R3 deleted network f0c9d3ba-86d1-47ec-acf3-010f3f1033bb
+
+ROLLED BACK: journal journals2/net-sync-3ab14a7c-cd46-42a2-8f3f-a786cfa5c822.json
+exit=0
+vlan102-net
+vlan100-net
+vlan103-net

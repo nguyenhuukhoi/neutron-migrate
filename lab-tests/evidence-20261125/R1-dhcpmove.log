@@ -1,0 +1,63 @@
+### dry-run
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=dry-run
+
+PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  -----------  --------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    vlan102-net  vlan102-subnet  730bb063-1cd4-4aba-8018-647d43257ec5  lab-ovsdhcp-1  10.102.0.2  10.102.0.254  -
+admin    vlan102-net  vlan102-subnet  1d64ee8b-ba5d-4420-b488-43aef0679cba  lab-ovsdhcp-2  10.102.0.3  10.102.0.253  10.102.0.254: taken by DHCP port 730bb063-1cd4-4aba-8018-647d43257ec5 in this plan
+PLAN: 2 ports to change, 0 skipped, 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT  REASON
+-----  -----------  ------  ----  -------------------------------------------------------------------------------------
+WARN   vlan102-net  -       -     provider vlan network: physical devices may use the top addresses; consider --exclude
+
+IMPACT vlan102-net/vlan102-subnet: 0 VM ports; subnet isolated -> metadata route (169.254.169.254 via DHCP IP) if enable_isolated_metadata/force_metadata (unknown, check dhcp_agent.ini); no dns_nameservers and 2 DHCP ports -> VMs use DHCP IPs as DNS; DNS/metadata/server-id may point to old DHCP IP until lease renew (T1 = lease/2, default 86400 s => up to 12 h; REBIND at T2 reaches new server; dhcp_lease_duration unknown, check dhcp_agent.ini). Run off-hours; on VMs: dhclient -r && dhclient.
+
+DRY-RUN: nothing changed. Apply with the same command and -y instead of --dry-run.
+exit=0
+### apply
+dhcp-move  cloud=http://203.0.113.211:5000  user=admin  project=admin  mode=apply
+
+PLAN
+PROJECT  NETWORK      SUBNET          PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  -----------  --------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    vlan102-net  vlan102-subnet  730bb063-1cd4-4aba-8018-647d43257ec5  lab-ovsdhcp-1  10.102.0.2  10.102.0.254  -
+admin    vlan102-net  vlan102-subnet  1d64ee8b-ba5d-4420-b488-43aef0679cba  lab-ovsdhcp-2  10.102.0.3  10.102.0.253  10.102.0.254: taken by DHCP port 730bb063-1cd4-4aba-8018-647d43257ec5 in this plan
+PLAN: 2 ports to change, 0 skipped, 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET  PORT  REASON
+-----  -----------  ------  ----  -------------------------------------------------------------------------------------
+WARN   vlan102-net  -       -     provider vlan network: physical devices may use the top addresses; consider --exclude
+
+journal: ./journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json
+[1/2] net=vlan102-net (b2b0923f-87d7-4e54-b4d8-2cac706feab2) port=730bb063-1cd4-4aba-8018-647d43257ec5 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.102.0.2 -> 10.102.0.254  rev 4->5
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.1s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.6s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+  pause 5s
+[2/2] net=vlan102-net (b2b0923f-87d7-4e54-b4d8-2cac706feab2) port=1d64ee8b-ba5d-4420-b488-43aef0679cba agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.102.0.3 -> 10.102.0.253  rev 4->5
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+
+APPLIED: 2 ports; journal ./journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json
+rollback: neutron-migrate dhcp-move --src-rc /opt/ovsdhcp/admin-openrc.sh --rollback ./journals/dhcp-move-c5884ffd-a901-427c-ab94-b1b781767291.json -y
+manual data-plane checks:
+  on lab-ovsdhcp-1: ip netns exec qdhcp-b2b0923f-87d7-4e54-b4d8-2cac706feab2 ip -br addr
+  on lab-ovsdhcp-1: ps -ef | grep dnsmasq | grep b2b0923f-87d7-4e54-b4d8-2cac706feab2
+  on lab-ovsdhcp-1: grep -E "reserved|Starting network b2b0923f-87d7-4e54-b4d8-2cac706feab2" /var/log/kolla/neutron/dhcp-agent.log
+  on lab-ovsdhcp-2: ip netns exec qdhcp-b2b0923f-87d7-4e54-b4d8-2cac706feab2 ip -br addr
+  on lab-ovsdhcp-2: ps -ef | grep dnsmasq | grep b2b0923f-87d7-4e54-b4d8-2cac706feab2
+  on lab-ovsdhcp-2: grep -E "reserved|Starting network b2b0923f-87d7-4e54-b4d8-2cac706feab2" /var/log/kolla/neutron/dhcp-agent.log
+exit=0
++--------------------------------------+-----------------------------------------------------------------------------+--------+
+| ID                                   | Fixed IP Addresses                                                          | Status |
++--------------------------------------+-----------------------------------------------------------------------------+--------+
+| 1d64ee8b-ba5d-4420-b488-43aef0679cba | ip_address='10.102.0.253', subnet_id='0e5be251-51ab-4714-9579-03c163fda1de' | ACTIVE |
+| 730bb063-1cd4-4aba-8018-647d43257ec5 | ip_address='10.102.0.254', subnet_id='0e5be251-51ab-4714-9579-03c163fda1de' | ACTIVE |
++--------------------------------------+-----------------------------------------------------------------------------+--------+

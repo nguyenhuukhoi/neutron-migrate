@@ -1,0 +1,19 @@
+### 2d rollback of the adopted journal (clean vlan105 on dest)
+[1/1] net=vlan105-net
+  R2 deleted subnet 02ae19ef-04ab-4513-9372-eab948ab7ff5 (10.105.0.0/24)
+  R3 deleted network d3c4ece7-fe02-4a00-9aac-74969545fc26
+
+ROLLED BACK: journal journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json
+exit=0
+### 2e-1 crash again before set_tags (J3)
+journal: ./journals/net-sync-d65b5c66-8f7d-487e-bc28-62be51c6ee0c.json
+HARNESS: SIGKILL at 05:37:45 before set_tags(network, fb72b8d8-a6ec-4399-8762-b94db37bdf5a, ['netsync:src=44722410-9091-4798-b9da-1c0defa47b75'])
+J3=journals/net-sync-d65b5c66-8f7d-487e-bc28-62be51c6ee0c.json
+status: in_progress | step: network_creating | history: [('network_creating', '2026-11-24T22:37:45.007Z')]
+X2=fb72b8d8-a6ec-4399-8762-b94db37bdf5a tags=[] created=2026-11-24T22:37:45Z
+### 2e-2 operator deletes the untagged network manually
+deleted fb72b8d8-a6ec-4399-8762-b94db37bdf5a
+vlan102-net
+vlan100-net
+vlan103-net
+[pid: 27|app: 0|req: 2552/12759] 203.0.113.211 () {38 vars in 733 bytes} [Wed Nov 25 05:32:51 2026] POST /v2.0/networks => generated 687 bytes in 973 msecs (HTTP/1.1 201) 4 headers in 162 bytes (1 switches on core 0)

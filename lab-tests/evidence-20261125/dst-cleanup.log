@@ -1,0 +1,8 @@
+nm-member-dst deleted
+placement admin glance neutron nova 
+6:physical_network_mtus = physnet1:1400
+neutron_server Up 13 minutes (healthy)
+POST /v2.0/networks (HTTP/1.1 201)
+PUT /v2.0/networks/104fc444-b8a5-4b37-a519-743cac894479/tags (HTTP/1.1 200)
+POST /v2.0/subnets (HTTP/1.1 201)
+PUT /v2.0/subnets/7224924a-7097-4229-b822-ffcf72ef77ef/tags (HTTP/1.1 200)

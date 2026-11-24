@@ -1,0 +1,46 @@
++ for v in 103 105
++ /opt/ovsdhcp/osc-venv/bin/openstack network create vlan103-net --provider-network-type vlan --provider-physical-network physnet1 --provider-segment 103 -c id -f value
+a92630f2-7772-4ef4-abd7-8513770450b6
++ /opt/ovsdhcp/osc-venv/bin/openstack subnet create vlan103-subnet --network vlan103-net --subnet-range 10.103.0.0/24 --allocation-pool start=10.103.0.2,end=10.103.0.200 -c id -f value
+c1d8b8d8-6a67-42e9-8fea-fd2858ba7fb2
++ for v in 103 105
++ /opt/ovsdhcp/osc-venv/bin/openstack network create vlan105-net --provider-network-type vlan --provider-physical-network physnet1 --provider-segment 105 -c id -f value
+44722410-9091-4798-b9da-1c0defa47b75
++ /opt/ovsdhcp/osc-venv/bin/openstack subnet create vlan105-subnet --network vlan105-net --subnet-range 10.105.0.0/24 --allocation-pool start=10.105.0.2,end=10.105.0.200 -c id -f value
+239d0539-de3a-40d7-881a-a9a82ff1139b
++ /opt/ovsdhcp/osc-venv/bin/openstack user create nm-member --password <redacted> -c id -f value
+4f3959447a724ce198f80df6dd93a7f9
++ /opt/ovsdhcp/osc-venv/bin/openstack role add --user nm-member --project admin member
++ sed -e 's/^export OS_USERNAME=.*/export OS_USERNAME=nm-member/' -e 's/^export OS_PASSWORD=.*/export OS_PASSWORD=<redacted>/' /opt/ovsdhcp/admin-openrc.sh
++ grep -v PASSWORD /root/member-openrc.sh
+# Ansible managed
+
+# Clear any old environment that may conflict.
+for key in $( set | awk '{FS="="}  /^OS_/ {print $1}' ); do unset $key ; done
+export OS_PROJECT_DOMAIN_NAME='Default'
+export OS_USER_DOMAIN_NAME='Default'
+export OS_PROJECT_NAME='admin'
+export OS_TENANT_NAME='admin'
+export OS_USERNAME=nm-member
+export OS_AUTH_URL='http://203.0.113.211:5000'
+export OS_INTERFACE='internal'
+export OS_ENDPOINT_TYPE='internalURL'
+export OS_IDENTITY_API_VERSION='3'
+export OS_REGION_NAME='RegionOne'
+export OS_AUTH_PLUGIN='password'
++ grep -v PASSWORD /root/dst-openrc.sh
+# Ansible managed
+
+# Clear any old environment that may conflict.
+for key in $( set | awk '{FS="="}  /^OS_/ {print $1}' ); do unset $key ; done
+export OS_PROJECT_DOMAIN_NAME='Default'
+export OS_USER_DOMAIN_NAME='Default'
+export OS_PROJECT_NAME='admin'
+export OS_TENANT_NAME='admin'
+export OS_USERNAME='admin'
+export OS_AUTH_URL='http://203.0.113.128:5000'
+export OS_INTERFACE='internal'
+export OS_ENDPOINT_TYPE='internalURL'
+export OS_IDENTITY_API_VERSION='3'
+export OS_REGION_NAME='RegionOne'
+export OS_AUTH_PLUGIN='password'

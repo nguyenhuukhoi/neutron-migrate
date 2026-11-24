@@ -1,0 +1,44 @@
+### R15a kill after P2 removed (vlan103-net)
+journal: ./journals/dhcp-move-ede0ac92-c395-4605-a98a-c5251cf2d024.json
+  P1 fixed_ips 10.103.0.2 -> 10.103.0.254  rev 4->5
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+KILLED SIGKILL at 05:48:37.473 after line:   P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+command rc=-9
+journal=journals/dhcp-move-ede0ac92-c395-4605-a98a-c5251cf2d024.json
+status: in_progress [('6b120883', 'removed', '2026-11-24T22:48:35.302Z', None), ('2c90b3c7', 'pending', None, None)]
+### R15b rerun same command
+RESUMING journal ./journals/dhcp-move-ede0ac92-c395-4605-a98a-c5251cf2d024.json (status in_progress, created 2026-11-24T22:48:34.373Z)
+[1/2] net=vlan103-net (a92630f2-7772-4ef4-abd7-8513770450b6) port=6b120883-f4aa-46eb-aa45-21c033f0ecc0 agent=lab-ovsdhcp-1
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 2.3s (DHCP gap on lab-ovsdhcp-1 not measured: agent removed in an earlier run at 2026-11-24T22:48:35.302Z)
+[2/2] net=vlan103-net (a92630f2-7772-4ef4-abd7-8513770450b6) port=2c90b3c7-26d9-484e-a891-12fe58dd5874 agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.103.0.3 -> 10.103.0.253  rev 4->5
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+APPLIED: 2 ports; journal ./journals/dhcp-move-ede0ac92-c395-4605-a98a-c5251cf2d024.json
+exit=0
+status: applied [('6b120883', 'applied', 'gap', None), ('2c90b3c7', 'applied', 'gap', 6.8)]
+### cleanup: rollback journals/dhcp-move-ede0ac92-c395-4605-a98a-c5251cf2d024.json
+  P4 ACTIVE after 2.4s (DHCP gap on lab-ovsdhcp-2: 4.7s API-observed)
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+ROLLED BACK: 2 ports; journal journals/dhcp-move-ede0ac92-c395-4605-a98a-c5251cf2d024.json
+exit=0
+### cleanup: net-sync rollback vlan103-net on dest
+  R2 deleted subnet 48dfc250-b4c9-41fc-a076-62b80efe6f59 (10.103.0.0/24)
+  R3 deleted network 5d2d1fa1-1a31-4747-8fcd-2b78d3a2d18b
+ROLLED BACK: journal journals/net-sync-a7a62f11-9d92-43ad-a912-8faa58e8bb5a.json
+exit=0
+### cleanup: source vlan103-net, vlan105-net, nm-member, rc files
+networks deleted
+nm-member deleted
+rc files gone
+dhcp-test-net6
+dhcp-test-slaac
+vlan100-net
+vlan102-net
+dhcp-test-net
+[{'subnet_id': '0e5be251-51ab-4714-9579-03c163fda1de', 'ip_address': '10.102.0.253'}] ACTIVE
+[{'subnet_id': '0e5be251-51ab-4714-9579-03c163fda1de', 'ip_address': '10.102.0.254'}] ACTIVE
+27
+net-sync-3ab14a7c-cd46-42a2-8f3f-a786cfa5c822.json

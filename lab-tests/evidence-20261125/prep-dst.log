@@ -1,0 +1,17 @@
++ /opt/ovnsync/osc-venv/bin/openstack user create nm-member-dst --password <redacted> -c id -f value
+66b9addfd656446cb2c7d0f6c85b4cf1
++ /opt/ovnsync/osc-venv/bin/openstack role add --user nm-member-dst --project admin member
++ cp /etc/kolla/neutron-server/ml2_conf.ini /root/ml2_conf.ini.bak-20261125
++ sed -i 's/^physical_network_mtus = physnet1:1400/physical_network_mtus = physnet1:1300/' /etc/kolla/neutron-server/ml2_conf.ini
++ grep -n physical_network_mtus /etc/kolla/neutron-server/ml2_conf.ini
+6:physical_network_mtus = physnet1:1300
++ systemctl restart kolla-neutron_server-container.service
+++ seq 1 30
++ for i in $(seq 1 30)
++ sleep 2
++ /opt/ovnsync/osc-venv/bin/openstack extension list --network -c Alias -f value
+API up after 2s
++ echo 'API up after 2s'
++ break
++ docker exec neutron_server grep physical_network_mtus /etc/neutron/plugins/ml2/ml2_conf.ini
+physical_network_mtus = physnet1:1300

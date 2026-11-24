@@ -1,0 +1,44 @@
+### 2c rerun same command (adopt + tags)
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+RESUMING journal ./journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json (status in_progress, created 2026-11-24T22:36:43.981Z)
+
+RESUME PLAN
+SRC PROJECT -> DST PROJECT  NETWORK      VLAN  MTU   ACTION  SUBNET          CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP  WHY NOT FIRST IP
+--------------------------  -----------  ----  ----  ------  --------------  -------------  ----  -----------------------  ------------  -----------  ----------------
+admin -> admin              vlan105-net  105   1400  create  vlan105-subnet  10.105.0.0/24  yes   10.105.0.2-10.105.0.200  [10.105.0.4]  10.105.0.4   -
+PLAN: 1 networks to create, 0 matched (skip), 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK      SUBNET          REASON
+-----  -----------  --------------  -----------------------------------------------------------------------------
+WARN   vlan105-net  vlan105-subnet  source DHCP ports not relocated (run dhcp-move first): 10.105.0.2, 10.105.0.3
+
+journal: ./journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json
+[1/1] net=vlan105-net vlan=105 mtu=1400
+  WARN adopting untagged dest network d3c4ece7-fe02-4a00-9aac-74969545fc26 (same name, no subnets, created after the journal)
+  N1 network d3c4ece7-fe02-4a00-9aac-74969545fc26
+  N2 subnet 10.105.0.0/24 02ae19ef-04ab-4513-9372-eab948ab7ff5 pool [10.105.0.4] metadata 10.105.0.4 OK
+  N3 done
+
+APPLIED: journal ./journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json
+rollback: neutron-migrate net-sync --src-rc /opt/ovsdhcp/admin-openrc.sh --dst-rc /root/dst-openrc.sh --rollback ./journals/net-sync-6d907764-b2b7-4018-bcb8-30f3d7647cd6.json -y
+manual checks on dest:
+  docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=02ae19ef-04ab-4513-9372-eab948ab7ff5   # expect classless_static_route with 169.254.169.254/32,10.105.0.4 and server_id=10.105.0.1
+  on a dest compute with a VM of the network: ip netns exec ovnmeta-d3c4ece7-fe02-4a00-9aac-74969545fc26 ip -br addr
+exit=0
+status: applied | step: done | dst.id: d3c4ece7-fe02-4a00-9aac-74969545fc26
+d3c4ece7-fe02-4a00-9aac-74969545fc26
+['02ae19ef-04ab-4513-9372-eab948ab7ff5']
+['netsync:src=44722410-9091-4798-b9da-1c0defa47b75']
+[{'start': '10.105.0.4', 'end': '10.105.0.4'}]
+02ae19ef-04ab-4513-9372-eab948ab7ff5
+['netsync:src=239d0539-de3a-40d7-881a-a9a82ff1139b']
+[{'subnet_id': '02ae19ef-04ab-4513-9372-eab948ab7ff5', 'ip_address': '10.105.0.4'}] network:distributed
+neutron-ovn-maintenance-worker.log
+neutron-ovn-metadata-agent.log
+neutron-periodic-workers.log
+neutron-rpc-server.log
+neutron-server-uwsgi.log
+neutron-server.log
+[pid: 28|app: 0|req: 2552/12761] 203.0.113.211 () {38 vars in 815 bytes} [Wed Nov 25 05:32:52 2026] PUT /v2.0/networks/104fc444-b8a5-4b37-a519-743cac894479/tags => generated 62 bytes in 91 msecs (HTTP/1.1 200) 4 headers in 156 bytes (1 switches on core 0)
+[pid: 27|app: 0|req: 12/56] 203.0.113.211 () {38 vars in 815 bytes} [Wed Nov 25 05:37:07 2026] PUT /v2.0/networks/d3c4ece7-fe02-4a00-9aac-74969545fc26/tags => generated 62 bytes in 57 msecs (HTTP/1.1 200) 4 headers in 156 bytes (1 switches on core 0)

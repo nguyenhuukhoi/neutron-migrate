@@ -1,0 +1,24 @@
+1
++ /opt/ovsdhcp/osc-venv/bin/openstack network create vlan102-net --provider-network-type vlan --provider-physical-network physnet1 --provider-segment 102 -c id -c mtu -c provider:segmentation_id -f value
+b2b0923f-87d7-4e54-b4d8-2cac706feab2
+1400
+102
++ /opt/ovsdhcp/osc-venv/bin/openstack subnet create vlan102-subnet --network vlan102-net --subnet-range 10.102.0.0/24 --allocation-pool start=10.102.0.2,end=10.102.0.200 -c id -c cidr -c gateway_ip -f value
+10.102.0.0/24
+10.102.0.1
+0e5be251-51ab-4714-9579-03c163fda1de
++ sleep 20
++ /opt/ovsdhcp/osc-venv/bin/openstack port list --network vlan102-net --device-owner network:dhcp --long -c ID -c 'Fixed IP Addresses' -c Status -c device_id
++--------------------------------------+---------------------------------------------------------------------------+--------+
+| ID                                   | Fixed IP Addresses                                                        | Status |
++--------------------------------------+---------------------------------------------------------------------------+--------+
+| 1d64ee8b-ba5d-4420-b488-43aef0679cba | ip_address='10.102.0.3', subnet_id='0e5be251-51ab-4714-9579-03c163fda1de' | ACTIVE |
+| 730bb063-1cd4-4aba-8018-647d43257ec5 | ip_address='10.102.0.2', subnet_id='0e5be251-51ab-4714-9579-03c163fda1de' | ACTIVE |
++--------------------------------------+---------------------------------------------------------------------------+--------+
++ /opt/ovsdhcp/osc-venv/bin/openstack network agent list --network vlan102-net -c Host -c Alive
++---------------+-------+
+| Host          | Alive |
++---------------+-------+
+| lab-ovsdhcp-2 | :-)   |
+| lab-ovsdhcp-1 | :-)   |
++---------------+-------+
