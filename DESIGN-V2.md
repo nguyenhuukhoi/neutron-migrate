@@ -469,6 +469,7 @@ Lab: `lab-ovsdhcp-1` (203.0.113.211) + `lab-ovsdhcp-2` (203.0.113.213) từ [Lab
 | R13 (lab BUG-DM1) | Mọi 403 trước apply (vd member list được agent nhưng `GET /networks/<id>/dhcp-agents` bị policy chặn) → ERROR exit 3 `admin credentials required`, không traceback | §6 F1 |
 | R14 (lab BUG-DM3) | rc hỏi mật khẩu, tty nhưng stdin EOF / Ctrl-C / để trống → exit 2 `export OS_PASSWORD` | §12 |
 | R15 (lab COSM-2) | `DHCP gap ... API-observed` chỉ tính khi remove xảy ra trong lần chạy hiện tại; resume chỉ add/verify → in "not measured", `gap_seconds` = null | §4.1, §9 |
+| R16 (lab OBS-DM-6, rerun 25/11) | `GET /agents` trả **rỗng** (member: policy lọc, không 403) → ERROR exit 3 `admin credentials required on the source cloud`, kiểm ngay sau F0 cho apply, dry-run, resume và rollback (thay cho "DHCP agent not found" từng port) | §6 F1 |
 
 ## 17. Future — IPv6 (ngoài phạm vi v2, giữ lại kết quả nghiên cứu)
 

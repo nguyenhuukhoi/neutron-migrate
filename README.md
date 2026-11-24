@@ -56,7 +56,9 @@ export OS_AUTH_PLUGIN='password'
   (also when the terminal is at EOF or the answer is empty). An exported `OS_PASSWORD` is used when the rc
   file leaves it empty.
 * Admin credentials are required (agent, `dhcp-agents` and `fixed_ips` APIs are admin-only). Any 403 before
-  the apply starts is a preflight ERROR (`admin credentials required on ...`, exit 3).
+  the apply starts is a preflight ERROR (`admin credentials required on ...`, exit 3). Non-admin users often
+  get filtered answers instead of a 403, which are treated the same way: an empty `GET /agents` (no DHCP agent
+  for dhcp-move, no agent at all for net-sync) and source networks whose `provider:*` attributes are all null.
 * Passwords, tokens and application-credential secrets are never printed, logged or written to journals;
   SDK error messages are scrubbed before printing.
 
@@ -181,6 +183,12 @@ hand out: a VM or port created on the dest network **must** get an explicit fixe
 answers `No more IP addresses available` / Nova `NoMoreFixedIps`. The OVN metadata port is a `localport`:
 it never answers ARP on the wire, so check it with `ip netns exec ovnmeta-<net> ip -br addr` on a dest
 compute, not with `arping` from a source VM.
+
+**DNS after migration.** If a source subnet has no `dns_nameservers`, source VMs use the DHCP port IPs as DNS
+(dnsmasq), but dest OVN hands out its own default: ml2 `[ovn] dns_servers`, or else the neutron-server host's
+`resolv.conf` (seen on the lab: `dns_server={127.0.0.53}`, i.e. no working DNS for VMs). net-sync warns per
+such subnet (also in `--dry-run`). Set `dns_nameservers` on the source subnet before syncing, or configure
+`[ovn] dns_servers` on the dest.
 
 ## Journals, rerun and rollback
 
