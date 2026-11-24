@@ -8,7 +8,7 @@ from openstack import exceptions
 
 from neutron_migrate import display, ipplan
 from neutron_migrate import journal as jmod
-from neutron_migrate.common import check_auth, command_line, err_text, load_creds
+from neutron_migrate.common import admin_required, check_auth, command_line, err_text, load_creds
 from neutron_migrate.display import Issue, label, out
 from neutron_migrate.dhcpmove import selection
 from neutron_migrate.errors import (
@@ -94,6 +94,11 @@ def _connect_both(args, rt):
 
 
 def run(args, rt, argv: list[str]) -> int:
+    with admin_required("the source and dest clouds"):
+        return _run(args, rt, argv)
+
+
+def _run(args, rt, argv: list[str]) -> int:
     if args.rollback:
         return run_rollback(args, rt)
     if not args.project and not args.network:

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 import shlex
-from typing import Iterable, Sequence
+from contextlib import contextmanager
+from typing import Iterable, Iterator, Sequence
+
+from openstack import exceptions
 
 from neutron_migrate import display, rc
 from neutron_migrate.errors import PreflightFailed
@@ -41,6 +44,17 @@ def same_fixed(a, b) -> bool:
 
 def command_line(prog: str, argv: Sequence[str]) -> str:
     return " ".join([prog] + [shlex.quote(a) for a in argv])
+
+
+@contextmanager
+def admin_required(scope: str) -> Iterator[None]:
+    """Any 403 outside the apply engine (agents, dhcp-agents of a network, ports, ...) means the
+    credentials are not admin enough: preflight ERROR, exit 3, never a traceback (lab BUG-DM1).
+    403s during apply are handled by the engines (FAILED block, exit 4/5)."""
+    try:
+        yield
+    except exceptions.ForbiddenException as exc:
+        raise PreflightFailed(f"admin credentials required on {scope}: {err_text(exc)}") from None
 
 
 def err_text(exc: BaseException) -> str:

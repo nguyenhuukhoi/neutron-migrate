@@ -8,7 +8,7 @@ from openstack import exceptions
 
 from neutron_migrate import display, ipplan
 from neutron_migrate import journal as jmod
-from neutron_migrate.common import check_auth, command_line, load_creds, same_fixed
+from neutron_migrate.common import admin_required, check_auth, command_line, load_creds, same_fixed
 from neutron_migrate.display import Issue, label, out
 from neutron_migrate.dhcpmove import planner, preflight, selection, verify
 from neutron_migrate.dhcpmove.engine import Engine
@@ -118,6 +118,11 @@ def _selection_key(creds, ops, sel, exclude_values) -> dict:
 
 # ---------------------------------------------------------------------- apply / dry-run
 def run(args, rt, argv: list[str]) -> int:
+    with admin_required("the source cloud"):
+        return _run(args, rt, argv)
+
+
+def _run(args, rt, argv: list[str]) -> int:
     if args.rollback:
         return run_rollback(args, rt)
     if not args.project and not args.network:

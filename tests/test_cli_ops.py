@@ -202,3 +202,34 @@ def test_read_calls_retry_transient_errors_writes_do_not():
     with pytest.raises(exceptions.HttpException):
         ops.add_agent("a", "n")
     assert conn.network.post.call_count == 1
+
+
+def test_member_credentials_403_on_hosting_api_is_preflight_error(h, capsys):
+    """Lab BUG-DM1: a 'member' can list agents but GET /networks/<id>/dhcp-agents is 403."""
+    two_agent_network(h)
+
+    def forbidden(network_id):
+        raise exceptions.ForbiddenException(message="rule:get_dhcp-agents is disallowed by policy",
+                                            response=_resp(403))
+
+    h.src.hosting_agents = forbidden
+    assert h.dhcp("--network", "net-a", "--dry-run") == 3
+    cap = capsys.readouterr()
+    assert "admin credentials required on the source cloud" in cap.out and "get_dhcp-agents" in cap.out
+    assert cap.err == ""
+    assert h.dhcp("--network", "net-a", "-y") == 3
+    assert not h.journals()
+
+
+def test_netsync_403_in_preflight_is_error(h, capsys):
+    from test_netsync import src_net
+
+    src_net(h)
+
+    def forbidden(*a, **kw):
+        raise exceptions.ForbiddenException(message="rule:get_network is disallowed by policy", response=_resp(403))
+
+    h.dst.networks = forbidden
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    cap = capsys.readouterr()
+    assert "admin credentials required on the source and dest clouds" in cap.out and cap.err == ""
