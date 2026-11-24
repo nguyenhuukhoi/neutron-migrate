@@ -52,9 +52,11 @@ export OS_AUTH_PLUGIN='password'
 | `OS_REGION_NAME`, `OS_INTERFACE`/`OS_ENDPOINT_TYPE`, `OS_CACERT`, `OS_INSECURE`, `OS_AUTH_TYPE`/`OS_AUTH_PLUGIN` | optional |
 
 * An rc file that asks for the password (`read -sr OS_PASSWORD_INPUT`, devstack style): on a terminal
-  the tool asks with `getpass`; without a terminal it exits 2 with `rc prompts for password; export OS_PASSWORD`.
-  An exported `OS_PASSWORD` is used when the rc file leaves it empty.
-* Admin credentials are required (agent and `fixed_ips` APIs are admin-only).
+  the tool asks with `getpass`; without a terminal it exits 2 with `rc prompts for password; export OS_PASSWORD`
+  (also when the terminal is at EOF or the answer is empty). An exported `OS_PASSWORD` is used when the rc
+  file leaves it empty.
+* Admin credentials are required (agent, `dhcp-agents` and `fixed_ips` APIs are admin-only). Any 403 before
+  the apply starts is a preflight ERROR (`admin credentials required on ...`, exit 3).
 * Passwords, tokens and application-credential secrets are never printed, logged or written to journals;
   SDK error messages are scrubbed before printing.
 
@@ -133,7 +135,10 @@ neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-
 * Dest network: same name, `provider:network_type`, `provider:segmentation_id`, `--dst-physnet`
   (default `physnet1`), `shared`, `router:external`, `admin_state_up`, `mtu`, `port_security_enabled`,
   description, tags + `netsync:src=<source id>`; `vlan_transparent` and `dns_domain` when supported.
-  A dest MTU rejection is reported as `dest rejected mtu ...` and nothing is created.
+  Tags are never sent in the POST (kolla 2026.1 lists `tag-creation` but rejects `tags` in POST): each
+  network/subnet is created bare and tagged right after with `PUT .../tags`.
+  If the dest rejects the first create (e.g. `dest rejected mtu ...`), nothing exists on dest: the run exits 3,
+  the journal is marked `aborted` (nothing to roll back) and the same command can be rerun after the fix.
 * Dest subnet (IPv4): name, CIDR, `gateway_ip` (also `null`), DNS servers, host routes, service types,
   description, `enable_dhcp`, tags + `netsync:src=<source subnet id>`, and
   `allocation_pools = [{start: X, end: X}]` (also when DHCP is disabled).
@@ -170,6 +175,13 @@ proj-a: proj-a-dst
 After apply the tool prints the manual OVN checks, e.g.
 `docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=<dest subnet>`.
 
+Because the dest pool is a single address already used by the metadata port, dest IPAM has nothing left to
+hand out: a VM or port created on the dest network **must** get an explicit fixed IP
+(`openstack server create --nic net-id=<net>,v4-fixed-ip=<ip>` or a pre-created port), otherwise Neutron
+answers `No more IP addresses available` / Nova `NoMoreFixedIps`. The OVN metadata port is a `localport`:
+it never answers ARP on the wire, so check it with `ip netns exec ovnmeta-<net> ip -br addr` on a dest
+compute, not with `arping` from a source VM.
+
 ## Journals, rerun and rollback
 
 Every apply writes a journal (`<journal-dir>/<tool>-<transaction id>.json`, schema 2, mode 0600, atomic
@@ -180,7 +192,9 @@ replace). A lock file `<journal-dir>/.lock` prevents two runs at once.
   of its networks are in the current selection and the cloud identity and `--exclude` are the same (net-sync
   also: dest cloud, `--metadata-skip-first`, `--dst-physnet`, project map). Selected networks that are not
   in the journal are listed as INFO and left for the next run. A selection that does not cover the journal
-  is refused (exit 3) and the message names the journal. The `FAILED` block prints the exact `continue` and
+  is refused (exit 3) and the message names the journal. The `DHCP gap ... API-observed` figure is only
+  printed when the agent was removed in the current run; a rerun that only re-adds/verifies says the gap
+  was not measured. The `FAILED` block prints the exact `continue` and
   `rollback` commands; `<- RERUN NOW` marks the state where the DB already has the new IP but dnsmasq
   still serves the old one.
 * **Rollback is manual**, newest change first:
@@ -209,7 +223,7 @@ neutron-migrate net-sync --dst-rc /root/dst-openrc.sh --rollback ./journals/net-
 | 0 | dry-run / apply / rollback finished, or nothing to do |
 | 1 | unexpected error (traceback on stderr, secrets scrubbed) |
 | 2 | bad arguments, rc file missing variables / prompting without a terminal, journal schema not 2 or missing keys, lock held |
-| 3 | preflight ERROR - nothing was changed |
+| 3 | preflight ERROR (incl. any 403 before apply, refused rollback, dest rejecting the first net-sync create) - nothing was changed |
 | 4 | apply incomplete - journal `apply_incomplete`, rerun the same command |
 | 5 | rollback incomplete - journal `rollback_incomplete`, rerun the rollback command |
 

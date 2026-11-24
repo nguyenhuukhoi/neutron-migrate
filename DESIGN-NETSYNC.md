@@ -358,6 +358,9 @@ Trong mỗi nested VM: NIC mới làm `neutron_external_interface` (`globals.yml
 | R5 (F5) | Adopt-by-name khi resume chấp nhận `created_at` đích sớm hơn journal tối đa 120 s (lệch đồng hồ); không adopt được → lỗi kèm gợi ý `openstack network set --tag netsync:src=<id> <net>` hoặc xóa network | §8.2 |
 | R6 (F11) | WARN khi host_route copy có nexthop = fixed IP của port `network:dhcp` / `network:router_*` nguồn | §5.2 |
 | R7 (lab) | P2: đích là OVN nếu có agent sống loại `OVN Controller agent` **hoặc** `OVN Controller Gateway agent` (kolla AIO chỉ báo loại sau); thêm WARN riêng khi không có `OVN Metadata agent` / `OVN Neutron agent` | §6 P2 |
+| R8 (lab BUG-NS1) | **Không bao giờ gửi `tags` trong POST**: kolla 2026.1 (Neutron 28.0.3) liệt kê `tag-creation` nhưng trả 400 `Attribute 'tags' not allowed in POST`. Luôn tạo trơn rồi `set_tags` ngay; crash giữa hai bước → resume adopt-by-name (network) / adopt-by-CIDR + gắn tag (subnet); rollback gặp network chưa tag → từ chối kèm gợi ý (exit 3) | §1.1 dòng Tags, §5.1, §6 P9, §8.1 N1 |
+| R9 (lab OBS-NS3) | Đích từ chối create đầu tiên (400, vd MTU) khi journal chưa tạo gì → ERROR exit 3, journal `aborted` (không resume, không chặn); đã tạo network khác trong journal → giữ exit 4 | §5.1 S12, §8.1 |
+| R10 | Mọi 403 trước apply → ERROR exit 3 `admin credentials required` (lab BUG-DM1, áp dụng cả net-sync); rollback journal kẹt `network_creating` chỉ nhận network có tag **và** `created_at` quanh bước `network_creating` của chính nó | §6 P1, §8.3 |
 
 ## 16. Future / ngoài phạm vi
 

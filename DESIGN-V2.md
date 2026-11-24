@@ -466,6 +466,9 @@ Lab: `lab-ovsdhcp-1` (203.0.113.211) + `lab-ovsdhcp-2` (203.0.113.213) từ [Lab
 | R10 | Preflight ERROR khi 2 DHCP agent trùng short hostname | F8 |
 | R11 | GET/list thử lại tối đa 3 lần khi 5xx/lỗi kết nối; ghi không bao giờ thử lại | — |
 | R12 | SDK `add/remove_dhcp_agent_*` nuốt lỗi HTTP → wrapper tự POST/DELETE + `raise_from_response` | §1.4 |
+| R13 (lab BUG-DM1) | Mọi 403 trước apply (vd member list được agent nhưng `GET /networks/<id>/dhcp-agents` bị policy chặn) → ERROR exit 3 `admin credentials required`, không traceback | §6 F1 |
+| R14 (lab BUG-DM3) | rc hỏi mật khẩu, tty nhưng stdin EOF / Ctrl-C / để trống → exit 2 `export OS_PASSWORD` | §12 |
+| R15 (lab COSM-2) | `DHCP gap ... API-observed` chỉ tính khi remove xảy ra trong lần chạy hiện tại; resume chỉ add/verify → in "not measured", `gap_seconds` = null | §4.1, §9 |
 
 ## 17. Future — IPv6 (ngoài phạm vi v2, giữ lại kết quả nghiên cứu)
 
