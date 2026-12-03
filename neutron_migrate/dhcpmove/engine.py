@@ -44,8 +44,8 @@ class SkipEntry(Exception):
 
 
 def v4_change(src: list, dst: list) -> str:
-    a = verify.v4_ips(src)
-    b = verify.v4_ips(dst)
+    a = verify.all_ips(src)
+    b = verify.all_ips(dst)
     return f"{display.ips_text(a)} -> {display.ips_text(b)}"
 
 
@@ -147,7 +147,7 @@ class Engine:
             self.set_step(e, "applied", "apply PUT never reached Neutron: nothing to restore, no agent cycle")
             self.save()
             out(f"  RESTORED without agent cycle: fixed_ips already "
-                f"{display.ips_text(verify.v4_ips(self.dst(e)))} (the apply PUT never reached Neutron)")
+                f"{display.ips_text(verify.all_ips(self.dst(e)))} (the apply PUT never reached Neutron)")
             return
         action = self.decide(e, port)
         if action == "P1":
@@ -243,7 +243,8 @@ class Engine:
         inv = collect(self.ops, net)
         issues: list = []
         planner.replan_entries(inv, self.journal.data["ports"], [e],
-                               ipplan.parse_exclude(self.journal.data["selection"].get("exclude")), issues)
+                               ipplan.parse_exclude(self.journal.data["selection"].get("exclude")), issues,
+                               include_ipv6=bool(self.journal.data["selection"].get("include_ipv6")))
         errs = [i for i in issues if i.is_error]
         if errs:
             self.fail("replan: " + "; ".join(i.reason for i in errs))
@@ -377,8 +378,8 @@ class Engine:
             port = None
         note = ""
         rerun_now = ""
-        dst_ips = display.ips_text(verify.v4_ips(self.dst(e)))
-        src_ips = display.ips_text(verify.v4_ips(self.src(e)))
+        dst_ips = display.ips_text(verify.all_ips(self.dst(e)))
+        src_ips = display.ips_text(verify.all_ips(self.src(e)))
         if step == "ip_updated":
             if port is not None and same_fixed(port.fixed_ips, self.dst(e)):
                 note = (f" (fixed_ips already {dst_ips} in DB; dnsmasq on {e['agent']['host']} still serves "

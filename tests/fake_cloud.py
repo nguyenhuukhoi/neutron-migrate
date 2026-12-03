@@ -376,12 +376,13 @@ class FakeCloud:
                    allocation_pools=[dict(p) for p in pools], dns_nameservers=list(attrs.get("dns_nameservers") or []),
                    host_routes=list(attrs.get("host_routes") or []),
                    service_types=list(attrs.get("service_types") or []), description=attrs.get("description", ""),
+                   ipv6_ra_mode=attrs.get("ipv6_ra_mode"), ipv6_address_mode=attrs.get("ipv6_address_mode"),
                    tags=list(attrs.get("tags") or []), project_id=attrs.get("project_id"))
         self.subnets_[s.id] = s
         self.networks_[net_id].subnet_ids.append(s.id)
         for hook in list(self.on_create_subnet):
             hook(self, s)
-        if self.ovn and s.enable_dhcp:
+        if self.ovn and s.enable_dhcp and s.ip_version == 4:
             meta = [p for p in self.ports_.values() if p.network_id == net_id
                     and p.device_owner == "network:distributed"]
             if meta:
@@ -393,6 +394,17 @@ class FakeCloud:
                     raise
                 meta[0].fixed_ips.append({"subnet_id": s.id, "ip_address": ip})
                 self._bump(meta[0])
+        return copy.deepcopy(s)
+
+    def update_subnet_pools(self, subnet_id: str, pools: list) -> Subnet:
+        self.calls.append(("update_subnet_pools", subnet_id, copy.deepcopy(pools)))
+        s = self.subnets_[subnet_id]
+        s.allocation_pools = copy.deepcopy(pools)
+        if self.ovn and s.enable_dhcp:
+            meta = next(p for p in self.ports_.values() if p.network_id == s.network_id
+                        and p.device_owner == "network:distributed")
+            if not any(f['subnet_id'] == s.id for f in meta.fixed_ips):
+                meta.fixed_ips.append({'subnet_id':s.id, 'ip_address':self._alloc_from_pool(s)})
         return copy.deepcopy(s)
 
     def delete_subnet(self, subnet_id: str) -> None:

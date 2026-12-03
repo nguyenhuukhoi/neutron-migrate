@@ -152,7 +152,7 @@ class SyncEngine:
     # ------------------------------------------------------------------ N2
     def _x_now(self, n: dict, se: dict) -> str | None:
         src_net = n["src"]["id"]
-        v4 = [s for s in self.src.subnets_of(src_net) if s.ip_version == 4]
+        v4 = [s for s in self.src.subnets_of(src_net) if s.ip_version == se.get("ip_version", 4)]
         if not any(s.id == se["src_id"] for s in v4):
             self.fail(f"source subnet {se['src_id']} no longer exists", se["cidr"])
         issues: list = []
@@ -162,6 +162,22 @@ class SyncEngine:
         if errs:
             self.fail("; ".join(errs), se["cidr"])
         return choices[se["src_id"]].ip
+
+    def finish_ipv6_pool(self, se: dict, subnet) -> None:
+        """Neutron treats [] on POST as default pools. Bootstrap with a safe IP,
+        trigger metadata allocation via PUT, then clear the pool via a second PUT.
+        A crash at either PUT is resumable from the recorded singleton pool.
+        """
+        if not subnet.allocation_pools:
+            return
+        seed_pool = single_pool(se.get("seed_ip"))
+        if not seed_pool or list(subnet.allocation_pools) != seed_pool:
+            self.fail("IPv6 subnet pool differs from the journal's bootstrap pool", se["cidr"])
+        self.dst.update_subnet_pools(subnet.id, seed_pool)
+        result = self.dst.update_subnet_pools(subnet.id, [])
+        if result.allocation_pools:
+            self.fail("dest refused to clear IPv6 allocation pool", se["cidr"])
+        out(f"  N2 IPv6 pool cleared after safe bootstrap {se['seed_ip']}")
 
     def n2(self, n: dict) -> None:
         dst_id = n["dst"]["id"]
@@ -174,6 +190,9 @@ class SyncEngine:
                         if match_mod.norm_cidr(s.cidr) == se["cidr"]]
             if existing:
                 s = existing[0]
+                if se.get("ip_version", 4) == 6:
+                    self.finish_ipv6_pool(se, s)
+                    s = self.dst.get_subnet(s.id)
                 if list(s.allocation_pools or []) != single_pool(se["metadata_ip"]):
                     self.fail(f"dest subnet {s.id} ({se['cidr']}) has pool [{pools_text(s.allocation_pools)}], "
                               f"expected [{se['metadata_ip']}]", se["cidr"])
@@ -182,12 +201,20 @@ class SyncEngine:
                 se["dst_id"] = s.id
                 se["step"] = "created"
                 self.journal.save()
-                out(f"  N2 subnet {se['cidr']} {s.id} adopted (pool [{se['metadata_ip']}])")
+                out(f"  N2 subnet {se['cidr']} {s.id} adopted (pool [{se['metadata_ip'] or ''}])")
                 continue
+            ipv6 = se.get("ip_version", 4) == 6
+            if ipv6:
+                source = next((s for s in self.src.subnets_of(n["src"]["id"]) if s.id == se["src_id"]), None)
+                if source is None or any(getattr(source, k) != se["attrs"].get(k)
+                                         for k in ("cidr", "ipv6_ra_mode", "ipv6_address_mode")):
+                    self.fail("source IPv6 subnet or modes changed since plan", se["cidr"])
             x = self._x_now(n, se)
             if x is None:
                 self.fail(f"no assignable address for metadata port in {se['cidr']}", se["cidr"])
-            if x != se["metadata_ip"]:
+            if ipv6:
+                se["seed_ip"] = x
+            elif x != se["metadata_ip"]:
                 out(f"  WARN metadata IP for {se['cidr']} changed since plan: {se['metadata_ip']} -> {x}")
                 se["metadata_ip"] = x
             attrs = dict(se["attrs"])
@@ -201,14 +228,17 @@ class SyncEngine:
                 self.fail(f"create_subnet {se['cidr']}: {err_text(exc)} (not replanned)", se["cidr"])
             self.dst.set_tags("subnet", s.id, se["tags"])
             se["dst_id"] = s.id
+            if ipv6:
+                self.journal.save()
+                self.finish_ipv6_pool(se, s)
             se["step"] = "created"
             self.journal.save()
             meta = ""
-            if se["enable_dhcp"]:
+            if se["enable_dhcp"] and not ipv6:
                 ips = [f["ip_address"] for p in self.dst.ports_of(dst_id, device_owner=DISTRIBUTED_OWNER)
                        for f in p.fixed_ips if f["subnet_id"] == s.id]
                 meta = f" metadata {ips[0] if ips else '-'}{' OK' if ips == [x] else ''}"
-            out(f"  N2 subnet {se['cidr']} {s.id} pool [{x}]{meta}")
+            out(f"  N2 subnet {se['cidr']} {s.id} pool [{'' if ipv6 else x}]{meta}")
 
     # ------------------------------------------------------------------ N3
     def n3(self, n: dict) -> None:
@@ -227,12 +257,18 @@ class SyncEngine:
             s = self.dst.get_subnet(se["dst_id"]) if se["dst_id"] else None
             if s is None:
                 self.fail(f"dest resource deleted outside tool: subnet {se['dst_id']}", se["cidr"])
+            if s.ip_version != se.get("ip_version", 4):
+                self.fail("dest IP version differs from source", se["cidr"])
             if list(s.allocation_pools or []) != single_pool(se["metadata_ip"]):
                 self.fail(f"dest pool [{pools_text(s.allocation_pools)}] != [{se['metadata_ip']}]", se["cidr"])
             if bool(s.enable_dhcp) != bool(se["enable_dhcp"]):
                 self.fail(f"dest enable_dhcp={s.enable_dhcp} != source {se['enable_dhcp']}", se["cidr"])
+            if se.get("ip_version", 4) == 6:
+                for key in ("ipv6_ra_mode", "ipv6_address_mode"):
+                    if getattr(s, key) != se["attrs"].get(key):
+                        self.fail(f"dest {key} differs from source", se["cidr"])
             se["dst_pools"] = list(s.allocation_pools or [])
-            if metas and se["enable_dhcp"]:
+            if metas and se["enable_dhcp"] and se.get("ip_version", 4) == 4:
                 ips = [f["ip_address"] for f in metas[0].fixed_ips if f["subnet_id"] == s.id]
                 if ips != [se["metadata_ip"]]:
                     self.fail(f"metadata port {metas[0].id} has {display.ips_text(ips)} on {se['cidr']}, expected "
@@ -304,6 +340,10 @@ def manual_checks(entries: list[dict]) -> list[str]:
             continue
         for se in n["subnets"]:
             if not se.get("dst_id"):
+                continue
+            if se.get("ip_version", 4) == 6:
+                lines.append(f"check IPv6 RA, DHCPv6 (unless SLAAC), DNS and connectivity from a dest VM on "
+                             f"subnet {se['dst_id']}; no IPv4 metadata route is expected for {se['cidr']}")
                 continue
             lines.append(f"docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options "
                          f"external_ids:subnet_id={se['dst_id']}   # expect classless_static_route with "

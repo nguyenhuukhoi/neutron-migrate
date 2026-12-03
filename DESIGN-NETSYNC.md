@@ -1,5 +1,16 @@
 # DESIGN — `net-sync` (đồng bộ network/subnet IPv4 từ cloud ML2/OVS sang cloud ML2/OVN cùng VLAN)
 
+> Cập nhật 2026-12-03: `--include-ipv6` mở rộng thiết kế gốc IPv4-only bên dưới.
+> Tự đọc/copy IPv6 address/RA modes và DHCP flag; IPv6 dùng allocation pool rỗng ở trạng thái cuối.
+> Lab phát hiện POST pool rỗng sinh pool mặc định: tạo bằng một bootstrap IP trống, PUT để cấp IP
+> metadata rồi PUT pool rỗng; journal cho phép resume giữa các bước. Stateful/static cần explicit
+> fixed IP; SLAAC/stateless vẫn tự sinh IP và được cảnh báo
+> trong plan. Match xét cả CIDR IPv6 khi bật cờ, từ chối mode mismatch; verify pool/modes/IP version;
+> quota tính cả subnet IPv6. Cờ phải giữ nguyên khi resume, rollback dựa trên journal.
+> Không copy router/RA source; cần kiểm tra data plane riêng. Chi tiết và ví dụ:
+> [README — IPv6](README.md#ipv6-support-opt-in), test: `tests/test_ipv6.py`.
+> Kết quả lab IPv6 thật: [LAB-TEST-IPV6-20261203.md](LAB-TEST-IPV6-20261203.md).
+
 - Ngày: 2026-11-20 (bản 4: pool đích = **một địa chỉ** = IP metadata; mtu copy; bỏ mọi tương thích cũ) · Người thiết kế: Fable 5 (high) · Trạng thái: **thiết kế, chưa code**. Bước 1: [DESIGN-V2.md](DESIGN-V2.md). Cùng package `neutron_migrate/`.
 - Nguồn = OpenStack 2026.1 kolla, ML2/OVS + neutron-dhcp-agent. Đích = OpenStack 2026.1 kolla, **ML2/OVN** (`enable_distributed_floating_ip=True`, `ovn_metadata_enabled=True`). Hai cloud **chung VLAN vật lý**, physnet `physnet1` ở cả hai. Cred admin cả hai. **Chỉ IPv4.**
 - Nguồn trích dẫn: `neutron` stable/2026.1 (`6bdc1a4`), `nlib` 5.2.0, `sdk` 4.24.0. **[SRC]/[TN]/[SL]** như DESIGN-V2.
@@ -126,7 +137,7 @@ Khóa VLAN = `(network_type, physical_network, segmentation_id)`; `flat` → `(f
 | P9 | Ext đích: `provider`, `tag-creation` (không có → `set_tags`), `vlan-transparent`/`dns-domain-ports` nếu cần | ERROR/WARN |
 | P10 | Journal dở cùng selection → resume; khác selection cùng network nguồn → ERROR | ERROR |
 | P11 | Subnet v6 → WARN skip; network chỉ v6 → WARN skip | WARN |
-| P12 | Quota đích (network/subnet/port) ≥ số cần tạo | WARN |
+| P12 | Quota đích theo project đã map: `used + reserved + số cần tạo ≤ limit`; không đọc được quota hoặc dữ liệu không hợp lệ cũng chặn; limit âm là unlimited, thiếu `reserved` tính 0 | ERROR (exit 3, trước khi tạo tài nguyên) |
 | P13 | MTU heuristic (§5.1) | WARN |
 
 ## 7. IP port metadata OVN trên đích (S6, S7)
@@ -267,7 +278,7 @@ Exit code: như DESIGN-V2 §10.
 | `test_ipv6_subnet_skipped_v6_only_network_skipped` | S8 |
 | `test_metadata_ip_default_is_network_plus_4` · `test_metadata_ip_walks_up_over_source_dhcp_port_and_explains` · `test_metadata_ip_skips_source_aap_dest_port_gateway_exclude` · `test_metadata_ip_run_skip_uses_bisect` · `test_metadata_ip_none_errors` · `test_metadata_skip_first_param` | S6 |
 | `test_create_subnet_single_pool_yields_metadata_ip` · `test_verify_fails_when_metadata_ip_differs` · `test_verify_pool_only_when_no_distributed_port` · `test_dest_cannot_autoallocate_after_metadata` | §7.3-7.5 |
-| `test_preflight_step1_not_done_warns_only` · `test_preflight_same_cloud_refused` · `test_dst_rc_required` · `test_preflight_quota_warn` | S9, P0, S5, P12 |
+| `test_preflight_step1_not_done_warns_only` · `test_preflight_same_cloud_refused` · `test_dst_rc_required` · `test_preflight_quota_blocks_without_writes` · `test_preflight_quota_unreadable_blocks` · `test_preflight_quota_incomplete_blocks` · `test_preflight_quota_unlimited_or_exact_capacity` | S9, P0, S5, P12 |
 | `test_apply_writes_network_creating_before_call` · `test_resume_adopts_network_by_tag` · `test_resume_adopts_by_name_when_no_tag_and_empty` · `test_resume_adopts_subnet_by_cidr_checks_pool` · `test_resume_errors_when_dest_resource_deleted` | S4 |
 | `test_tags_via_create_or_set_tags_fallback` | §1.1 |
 | `test_rollback_refuses_when_vm_port_present` · `test_rollback_deletes_subnets_then_network_only_tool_created` · `test_rollback_skips_preexisting` | S4, S13 |
@@ -334,7 +345,7 @@ Trong mỗi nested VM: NIC mới làm `neutron_external_interface` (`globals.yml
 | S7 | §7.3-7.5 | `test_create_subnet_single_pool_yields_metadata_ip`, `test_verify_fails_when_metadata_ip_differs`, `test_verify_pool_only_when_no_distributed_port`, `test_dest_cannot_autoallocate_after_metadata` |
 | S8 / S9 / S10 | §5.2 / §6 P7 / §4 | `test_ipv6_subnet_skipped_v6_only_network_skipped` / `test_preflight_step1_not_done_warns_only` / `test_match_reports_existing_metadata_ip_and_pool_warns` |
 | S13 | §8.3, §5.1 | `test_rollback_refuses_when_vm_port_present`, `test_attrs_network_copied_fields_incl_mtu` |
-| §1.1 tags · P12 · §9 | | `test_tags_via_create_or_set_tags_fallback` · `test_preflight_quota_warn` · `test_plan_table_columns_full_uuid`, `test_failed_block_lists_created_dest_ids` |
+| §1.1 tags · P12 · §9 | | `test_tags_via_create_or_set_tags_fallback` · `test_preflight_quota_blocks_without_writes` · `test_plan_table_columns_full_uuid`, `test_failed_block_lists_created_dest_ids` |
 
 ## 15. Trạng thái phê duyệt (20/11)
 

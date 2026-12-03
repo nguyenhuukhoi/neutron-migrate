@@ -440,14 +440,46 @@ def test_dst_rc_required(h, capsys):
     assert "rc file not found" in capsys.readouterr().out
 
 
-def test_preflight_quota_warn(h, capsys):
+@pytest.mark.parametrize("mode", ["--dry-run", "-y"])
+@pytest.mark.parametrize("resource", ["network", "subnet", "port"])
+def test_preflight_quota_blocks_without_writes(h, capsys, mode, resource):
     src_net(h)
-    h.dst.quotas["p-admin"] = {"network": {"limit": 1, "used": 1}, "subnet": {"limit": -1, "used": 9},
-                               "port": {"limit": 10, "used": 0}}
-    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    h.dst.quotas["p-admin"] = {r: {"limit": -1, "used": 9} for r in ("network", "subnet", "port")}
+    h.dst.quotas["p-admin"][resource] = {"limit": 2, "used": 1, "reserved": 1}
+    assert h.sync("--network", "vlan100-net", mode) == 3
     out = capsys.readouterr().out
-    assert "dest quota network of project p-admin: used 1 + 1 to create > limit 1" in out
-    assert "quota subnet" not in out
+    assert f"dest quota {resource} of project p-admin: used 1 + reserved 1 + 1 to create > limit 2" in out
+    assert not created_calls(h, "create_network")
+    assert not h.journals("net-sync")
+
+
+@pytest.mark.parametrize("mode", ["--dry-run", "-y"])
+def test_preflight_quota_unreadable_blocks(h, capsys, monkeypatch, mode):
+    src_net(h)
+    def denied(pid):
+        raise exceptions.ForbiddenException("quota access denied")
+    monkeypatch.setattr(h.dst, "quota_details", denied)
+    assert h.sync("--network", "vlan100-net", mode) == 3
+    assert "cannot read dest quota" in capsys.readouterr().out
+    assert not created_calls(h, "create_network")
+    assert not h.journals("net-sync")
+
+
+@pytest.mark.parametrize("details", [{}, {"limit": 10}, {"limit": 10, "used": 0, "reserved": -1}])
+def test_preflight_quota_incomplete_blocks(h, details):
+    src_net(h)
+    h.dst.quotas["p-admin"] = {r: details for r in ("network", "subnet", "port")}
+    assert h.sync("--network", "vlan100-net", "-y") == 3
+    assert not created_calls(h, "create_network")
+
+
+@pytest.mark.parametrize("limit", [-1, 2])
+def test_preflight_quota_unlimited_or_exact_capacity(h, limit):
+    src_net(h)
+    h.dst.quotas["p-admin"] = {r: {"limit": limit, "used": 0, "reserved": 1}
+                               for r in ("network", "subnet", "port")}
+    assert h.sync("--network", "vlan100-net", "-y") == 0
+    assert created_calls(h, "create_network")
 
 
 # --------------------------------------------------------------------------- journal / resume (S4)

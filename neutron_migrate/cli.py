@@ -45,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("dhcp-move", help="move DHCP-agent port IPv4 addresses to the top of each subnet "
                                          "(source cloud, ML2/OVS + neutron-dhcp-agent)")
     _mode(d)
+    d.add_argument("--include-ipv6", action="store_true", help="also relocate stateful DHCPv6 addresses; preserve auto-addressed IPv6")
     d.add_argument("--src-rc", metavar="FILE", help="rc file of the cloud (default: OS_* from environment)")
     d.add_argument("--project", action="append", metavar="NAME|ID", default=[], help="select networks of project")
     d.add_argument("--network", action="append", metavar="NAME|ID", default=[], help="select network")
@@ -66,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     n = sub.add_parser("net-sync", help="create source provider networks/IPv4 subnets on the dest ML2/OVN cloud")
     _mode(n)
+    n.add_argument("--include-ipv6", action="store_true", help="also sync IPv6 subnets and modes, with empty IPv6 allocation pools")
     n.add_argument("--src-rc", metavar="FILE", help="rc file of the source cloud (default: OS_* from environment)")
     n.add_argument("--dst-rc", metavar="FILE", required=True, help="rc file of the destination cloud")
     n.add_argument("--project", action="append", metavar="NAME|ID", default=[])

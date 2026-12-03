@@ -1,5 +1,14 @@
 # Unit test report — neutron-migrate 2.0.0 (dhcp-move + net-sync)
 
+## Cập nhật 2026-12-03 — quota và IPv6 opt-in
+
+Chạy `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`: **199 passed,
+3 SDK deprecation warnings, 28.66 s**. Bao gồm quota blocking và `tests/test_ipv6.py`:
+dual-stack/IPv6-only, mode detection, AAP/exclude theo family, apply/rerun/rollback,
+resume giữ cờ, journal IPv4 cũ, IPv6 bootstrap pool và port DHCP chưa có IPv6.
+FakeCloud đã sửa để mô phỏng POST pool rỗng sinh pool mặc định và PUT kích cấp IP metadata,
+theo kết quả [lab thật](LAB-TEST-IPV6-20261203.md). Phần dưới là báo cáo lịch sử.
+
 - Ngày: 2026-11-20 (lần 1–2), 2026-11-25 (lần 3–4) · Nhánh `feature/v2-agent-resync` · Người chạy: Opus 5.5 (coder)
 - Lần 3–4: sau code review của Fable (1B, 2A, F2–F16), bug lab `OVN Controller Gateway agent` và các bug lab ngày 2026-11-20 (BUG-NS1, BUG-DM1, BUG-DM3, COSM-1, COSM-2, OBS-NS3) và lần chạy lại 2026-11-25 (OBS-DM-6, OBS-NS5, OBS-NS6, OBS-NS7); xem LAB-TEST-*-20261120.md.
 - Môi trường: Windows Server 2025, Python 3.14.6 + openstacksdk 4.24.0 (venv `.venv` trong repo).

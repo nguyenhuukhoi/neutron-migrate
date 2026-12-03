@@ -1,5 +1,14 @@
 # DESIGN v2 — `dhcp-move` (dời IP port DHCP Neutron về cuối subnet + ép dhcp-agent dựng lại)
 
+> Cập nhật 2026-12-03: đã thêm `--include-ipv6`; phần IPv4-only/IPv6 future bên dưới là
+> thiết kế gốc. Mặc định vẫn bỏ qua IPv6. Khi bật cờ, tự detect mode: dời IPv6 stateful,
+> giữ SLAAC/stateless và subnet tắt DHCP; DHCP bật nhưng mode không rõ hoặc RA không nhất quán
+> thì ERROR. IPv6 dùng địa chỉ cuối prefix (không có broadcast), bỏ /128, tránh fixed IP/AAP/exclude
+> theo đúng address family. Cờ được lưu trong selection để kiểm tra resume; rollback đọc journal.
+> Xem [README — IPv6](README.md#ipv6-support-opt-in) và `tests/test_ipv6.py`.
+> Lab 2026-12-03: đã kiểm tra namespace, DHCPv6 và ping VM stateful; preflight bổ sung chặn
+> port chưa được agent cấp IPv6 sau khi thêm subnet. Xem [báo cáo lab IPv6](LAB-TEST-IPV6-20261203.md).
+
 - Ngày: 2026-11-20 (cập nhật lần 2: **IPv4 only**, nạp cred từ rc file, gói chung với `net-sync`) · Người thiết kế: Fable 5 (high) · Trạng thái: **thiết kế, chưa code** (Opus code trên nhánh `feature/v2-agent-resync`).
 - Baseline tham chiếu: `change_dhcp_ip.py` @ `6e54351` (chỉ còn trong lịch sử `main`; **v2 là bản viết mới hoàn toàn, không phụ thuộc/không tương thích bản cũ** — user chốt 20/11). Review: [REVIEW.md](REVIEW.md). Sketch thuật toán: [review-experiments/exp_format3.py](review-experiments/exp_format3.py). Bước 2 (sync network sang cloud OVN): [DESIGN-NETSYNC.md](DESIGN-NETSYNC.md).
 - Mục tiêu tổng (user chốt 20/11): **Bước 1** = tool này chạy trên cloud NGUỒN (ML2/OVS + neutron-dhcp-agent) dời mọi port DHCP về IP cuối/gần cuối subnet. **Bước 2** = `net-sync` tạo network/subnet tương ứng trên cloud ĐÍCH (ML2/OVN, distributed FIP) cùng VLAN, cùng L2 vật lý.

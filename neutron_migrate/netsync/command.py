@@ -26,7 +26,7 @@ from neutron_migrate.rc import normalize_auth_url
 TOOL = "net-sync"
 PROG = "neutron-migrate"
 IDENTITY_KEYS = ("src_auth_url", "src_cred_project_id", "dst_auth_url", "dst_cred_project_id", "exclude",
-                 "metadata_skip_first", "dst_physnet", "project_map_sha256")
+                 "metadata_skip_first", "dst_physnet", "project_map_sha256", "include_ipv6")
 ROLLBACK_ALLOWED_OWNERS = ("network:distributed", "network:dhcp")
 
 PLAN_HEADERS = ("SRC PROJECT -> DST PROJECT", "NETWORK", "VLAN", "MTU", "ACTION", "SUBNET", "CIDR", "DHCP",
@@ -66,10 +66,10 @@ def plan_rows(entries: list[dict]) -> list[list[str]]:
         for se in e["subnets"]:
             if e["action"] == "skip":
                 meta = f"{se['metadata_ip_actual'] or '-'} (existing)"
-                dpool = f"[{planner.pools_text(se.get('dst_pools'))}]"
+                dpool = f"[{planner.pools_text(se.get('dst_pools'))}]" if se.get('dst_pools') else "[]"
             else:
                 meta = se["metadata_ip"] or "-"
-                dpool = f"[{se['metadata_ip']}]" if se["metadata_ip"] else "-"
+                dpool = f"[{se['metadata_ip']}]" if se["metadata_ip"] else "[] (explicit IP / autoconf)"
             rows.append([proj, label(s["name"], s["id"]), vlan, str(s["mtu"] or "-"), action,
                          label(se["name"], se["src_id"]), se["cidr"], "yes" if se["enable_dhcp"] else "no",
                          planner.pools_text(se["pools_src"]), dpool, meta, se["why_not_first"] or "-"])
@@ -137,6 +137,7 @@ def _run(args, rt, argv: list[str]) -> int:
         "metadata_skip_first": args.metadata_skip_first,
         "exclude": ipplan.exclude_text(args.exclude),
         "dst_physnet": args.dst_physnet,
+        "include_ipv6": True if args.include_ipv6 else None,
     }
 
     lock = jmod.Lock(args.journal_dir)
@@ -162,7 +163,7 @@ def _run(args, rt, argv: list[str]) -> int:
                                            networks=[n for n in sel.networks if n.id in jnets])
         entries, plan_issues, extra = planner.plan(
             src_ops, dst_ops, plan_sel, dst_physnet=args.dst_physnet, skip_first=args.metadata_skip_first,
-            exclude=exclude, project_map=project_map, journal=resumable)
+            exclude=exclude, project_map=project_map, journal=resumable, include_ipv6=args.include_ipv6)
         issues.extend(plan_issues)
         if resumable is not None:
             entries = _merge_resume(resumable, entries)

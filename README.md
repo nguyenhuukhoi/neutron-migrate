@@ -9,7 +9,8 @@ Two-step helper for moving workloads from an **ML2/OVS + neutron-dhcp-agent** cl
 | 2 | `neutron-migrate net-sync` | source -> dest (OVN) | Creates the same provider networks and IPv4 subnets on the dest cloud. The dest allocation pool is **exactly one address** `X` (the OVN metadata port IP, normally `network+4`), so dest IPAM can never hand out an address that is alive on the source side. |
 
 Design documents: [DESIGN-V2.md](DESIGN-V2.md) (dhcp-move), [DESIGN-NETSYNC.md](DESIGN-NETSYNC.md) (net-sync).
-IPv4 only: IPv6 subnets are skipped with a warning and their addresses are left untouched.
+IPv4 by default: IPv6 subnets are skipped with a warning and their addresses are left untouched.
+Opt in with `--include-ipv6` on either subcommand; see [IPv6 support](#ipv6-support-opt-in).
 
 ## Install
 
@@ -114,6 +115,7 @@ The dry-run also prints an `IMPACT` line per subnet (VM count, isolated subnet /
 | Option | Default | |
 |---|---|---|
 | `--dry-run` / `-y` | required (one) | preview / apply |
+| `--include-ipv6` | off | also relocate stateful DHCPv6 addresses; preserve SLAAC/stateless addresses |
 | `--src-rc FILE` | `OS_*` from env | |
 | `--project NAME\|ID`, `--network NAME\|ID` | at least one | repeatable |
 | `--exclude IP\|CIDR\|A-B` | none | repeatable |
@@ -162,9 +164,60 @@ proj-a: proj-a-dst
 5c0f7b2f6e1d4c4f9e5c3a1b2d3e4f50: ops
 ```
 
+### Selecting source projects and mapping destination projects
+
+`--project proj-a` selects networks owned by **proj-a on the source cloud**. It accepts a project
+name or UUID and can be repeated. `--project-map` changes which destination project owns the newly
+created networks/subnets; it does **not** select source projects or create destination projects.
+Every destination project must already exist. Credentials in `--dst-rc` must have permission to
+create resources for those projects; they need not belong to a user named after the mapped project.
+
+For example, to sync source `proj-a` into destination `proj-a-new`, save `/root/project-map.yaml`:
+
+```yaml
+proj-a: proj-a-new
+```
+
+Preview the mapping and planned resources first:
+
+```bash
+neutron-migrate net-sync \
+  --src-rc /etc/kolla/admin-openrc.sh \
+  --dst-rc /root/dst-openrc.sh \
+  --project proj-a \
+  --project-map /root/project-map.yaml \
+  --dry-run
+```
+
+To apply the reviewed plan, run the same command with `-y` instead of `--dry-run`.
+For multiple projects, add mappings such as `proj-b: proj-b-new` and select them with
+`--project proj-a --project proj-b`. Both YAML keys (source) and values (destination) accept names
+or UUIDs; use UUIDs when names are ambiguous across domains. Projects without an explicit mapping
+fall back to matching the source project name (and domain name for non-Default source domains).
+
+### Destination quota checks
+
+Dry-run and apply planning read destination quota details **per mapped destination project** for
+entries planned as `create`: one network, its planned subnets (including opted-in IPv6), and one estimated OVN metadata
+port per network. Matched networks marked `skip` are not counted as new resources.
+
+If `used + reserved + planned > limit`, the tool prints an **ERROR**, for example:
+
+```text
+dest quota network of project <dest-project-id>: used 1 + reserved 1 + 1 to create > limit 2
+```
+
+Insufficient quota blocks both dry-run and apply with exit 3, before any resources are created.
+Failure to read quota, a missing/invalid limit, or invalid usage details also blocks the run.
+Negative limits are treated as unlimited; an omitted `reserved` field is treated as zero.
+Exactly enough capacity is accepted. Increase the destination project's quota or free capacity before
+rerunning. The check does not reserve capacity, so Neutron can still reject creation if another
+operation consumes quota after planning.
+
 | Option | Default | |
 |---|---|---|
 | `--dry-run` / `-y` | required (one) | |
+| `--include-ipv6` | off | also sync IPv6 subnets/modes with empty allocation pools |
 | `--src-rc FILE` | `OS_*` from env | |
 | `--dst-rc FILE` | **required** | must not point to the same `OS_AUTH_URL` as the source |
 | `--project`, `--network` | at least one | source selection |
@@ -189,6 +242,63 @@ compute, not with `arping` from a source VM.
 `resolv.conf` (seen on the lab: `dns_server={127.0.0.53}`, i.e. no working DNS for VMs). net-sync warns per
 such subnet (also in `--dry-run`). Set `dns_nameservers` on the source subnet before syncing, or configure
 `[ovn] dns_servers` on the dest.
+
+## IPv6 support (opt-in)
+
+Add `--include-ipv6` to either command to process IPv6 as well as IPv4. Modes are detected from
+`enable_dhcp`, `ipv6_address_mode` and `ipv6_ra_mode`; no manual mode argument is needed.
+Without the flag, IPv6 remains skipped. IPv6-only and dual-stack networks are supported by the
+local planner and tests. Live lab results and remaining limits are in
+[LAB-TEST-IPV6-20261203.md](LAB-TEST-IPV6-20261203.md).
+
+```bash
+neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh \
+  --project proj-a --include-ipv6 --dry-run
+
+neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh \
+  --dst-rc /root/dst-openrc.sh --project proj-a \
+  --project-map /root/project-map.yaml --include-ipv6 --dry-run
+```
+
+Review the plan and warnings, then replace `--dry-run` with `-y` to apply.
+
+| Detected IPv6 mode | `dhcp-move --include-ipv6` | `net-sync --include-ipv6` |
+|---|---|---|
+| `dhcpv6-stateful` | Move DHCP-port IPv6 addresses to the highest available addresses; cycle agents and verify | Copy subnet and modes; empty allocation pool requires explicit fixed IPv6 addresses for workload ports |
+| `slaac` / `dhcpv6-stateless` | Preserve auto-addressed IPv6, report why relocation is unnecessary | Copy subnet and modes with empty pool; warn that automatic addressing bypasses allocation pools |
+| Modes unset | DHCP enabled: preflight ERROR because relocation mode is ambiguous; DHCP disabled: preserve | Preserve unset modes and DHCP flag; empty pool, explicit fixed IPs |
+| Inconsistent RA/address modes | Preflight ERROR | Preflight ERROR |
+
+IPv6 has no broadcast address: relocation may use the last address of the prefix, excluding the
+network address, gateway, occupied fixed IPs, allowed-address-pair ranges and `--exclude` ranges.
+Host prefixes (`/128`) are skipped. The planner jumps over occupied ranges instead of scanning a `/64`.
+`--exclude` accepts IPv4 or IPv6 IPs, CIDRs and same-family `A-B` ranges, for example
+`--exclude 2001:db8:100::ffff`. IPv4 exclusions never affect IPv6 and vice versa.
+
+**Final IPv6 destination pools are empty (`[]`).** Neutron on the lab interprets an empty pool at
+subnet creation as a request for default pools. The tool therefore creates with one free bootstrap IP
+(chosen against source/dest fixed IPs, allowed address pairs, gateway and exclusions), updates that
+singleton pool to initialize metadata allocation, then clears the pool with a second update.
+OVN may retain a fixed IPv6 address on its metadata port (an automatic address for SLAAC/stateless).
+Interrupted bootstrap updates are journaled and resumable. The tool verifies the final empty pool,
+DHCP flag, IP version and copied modes. Existing matched networks are not modified; a mismatched
+IPv6 DHCP/RA mode is an ERROR. An already synced IPv4-only network needs its missing IPv6 subnets
+handled separately: this tool refuses a CIDR-set mismatch instead of silently extending that network.
+
+SLAAC/stateless can still generate addresses with an empty pool. Preserve workload MAC addresses
+when retaining their auto-generated IPv6 addresses and check for conflicts on the shared L2.
+Routers and router interfaces are not copied: retain/provide the RA source and verify default routes,
+DHCPv6, DNS and connectivity. Networks with IPv6 require MTU >= 1280. `dhcp-move --verify-cmd`
+receives both families in `{ips}` (`{ip}` is the first address); use a check that validates every target.
+
+Resume with the same `--include-ipv6` setting; changing it while a journal is incomplete is refused.
+Rollback uses the journal's addresses/subnets and needs no IPv6 flag. Quota checks include IPv6 subnets.
+If a DHCP agent has not yet allocated its stateful IPv6 address after subnet creation, preflight stops
+instead of reporting a successful relocation that missed that subnet; wait for subnet resync and rerun.
+
+Behavior references: [Neutron IPv6 modes](https://docs.openstack.org/neutron/latest/admin/config-ipv6.html),
+[OVN metadata allocation](https://github.com/openstack/neutron/blob/stable/2026.1/neutron/plugins/ml2/drivers/ovn/mech_driver/ovsdb/ovn_client.py)
+and [Neutron IPAM boundaries](https://github.com/openstack/neutron/blob/stable/2026.1/neutron/ipam/utils.py).
 
 ## Journals, rerun and rollback
 

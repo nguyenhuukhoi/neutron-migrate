@@ -44,10 +44,14 @@ def api_state(ops, entry: dict, target_fixed: list) -> tuple[list[str], object]:
 
 
 def v4_ips(fixed: list) -> list[str]:
+    return all_ips(fixed, version=4)
+
+
+def all_ips(fixed: list, version: int | None = None) -> list[str]:
     out = []
     for f in fixed:
         try:
-            if ipaddress.ip_address(f["ip_address"]).version == 4:
+            if version is None or ipaddress.ip_address(f["ip_address"]).version == version:
                 out.append(f["ip_address"])
         except ValueError:
             continue
@@ -56,7 +60,7 @@ def v4_ips(fixed: list) -> list[str]:
 
 def render_verify_cmd(template: str, entry: dict, target_fixed: list) -> str:
     """Substitute {host} {network_id} {port_id} {ip} {ips} (shell-quoted); other braces untouched."""
-    ips = v4_ips(target_fixed)
+    ips = all_ips(target_fixed)
     values = {
         "{host}": entry["agent"]["host"],
         "{network_id}": entry["network_id"],

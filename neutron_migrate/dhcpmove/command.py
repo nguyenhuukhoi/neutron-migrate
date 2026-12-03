@@ -25,7 +25,7 @@ from neutron_migrate.rc import normalize_auth_url
 TOOL = "dhcp-move"
 PROG = "neutron-migrate"
 # a journal is resumed when these selection values are equal and its networks are selected
-IDENTITY_KEYS = ("auth_url", "cred_project_id", "exclude")
+IDENTITY_KEYS = ("auth_url", "cred_project_id", "exclude", "include_ipv6")
 
 
 # ---------------------------------------------------------------------- helpers
@@ -69,7 +69,7 @@ def _plan_rows(entries: list[dict], current: dict | None = None, step_col: bool 
         seen: dict[str, int] = {}
         for f in src:
             sid = f["subnet_id"]
-            if verify.v4_ips([f]) == []:
+            if verify.all_ips([f]) == []:
                 continue
             k = seen.get(sid, 0)
             seen[sid] = k + 1
@@ -147,6 +147,7 @@ def _run(args, rt, argv: list[str]) -> int:
         display.print_issues(sel.issues)
         raise PreflightFailed("selection failed; nothing changed")
     key = _selection_key(creds, ops, sel, args.exclude)
+    key["include_ipv6"] = True if args.include_ipv6 else None
 
     lock = jmod.Lock(args.journal_dir)
     if not args.dry_run:
@@ -173,7 +174,8 @@ def _fresh(args, rt, ops, agents, sel, key, creds, exclude, argv) -> int:
     for net in sel.networks:
         inv = collect(ops, net)
         invs.append(inv)
-        net_entries = planner.plan_network(inv, agents, exclude, sel.project_name(net.project_id), issues)
+        net_entries = planner.plan_network(inv, agents, exclude, sel.project_name(net.project_id), issues,
+                                           include_ipv6=args.include_ipv6)
         entries.extend(net_entries)
         issues.extend(preflight.check_network(inv, agents, net_entries, rt.time(),
                                               max_age=args.heartbeat_max_age))
@@ -261,7 +263,7 @@ def _resume(args, rt, ops, agents, sel, j, exclude, argv) -> int:
         net_entries = by_net.get(net.id, [])
         todo = [e for e in net_entries if e["apply"]["step"] == "pending"]
         if todo:
-            planner.replan_entries(inv, entries, todo, exclude, issues)
+            planner.replan_entries(inv, entries, todo, exclude, issues, include_ipv6=args.include_ipv6)
             for e in todo:
                 if same_fixed(e["before"], e["after"]):
                     e["apply"]["step"] = "skipped"
@@ -336,7 +338,7 @@ def run_rollback(args, rt) -> int:
             problem = preflight.agent_problem(by_agent.get(e["agent"]["id"]), rt.time(), args.heartbeat_max_age)
             if problem:
                 issues.append(Issue("ERROR", problem, network=nl, port=e["port_id"]))
-            for f in verify.v4_ips(e["before"]):
+            for f in verify.all_ips(e["before"]):
                 users = [p for p in ports if p.id != e["port_id"]
                          and any(g["ip_address"] == f for g in p.fixed_ips)]
                 for u in users:

@@ -106,7 +106,8 @@ def owned_by_journal(d: Network, net: Network, journal_entry: dict | None, journ
 
 
 def match(dst_ops, net: Network, src_cidrs: list[str], dst_physnet: str,
-          journal_entry: dict | None = None, journal_created_ts: float | None = None) -> MatchResult:
+          journal_entry: dict | None = None, journal_created_ts: float | None = None,
+          include_ipv6: bool = False) -> MatchResult:
     nl = label(net.name, net.id)
     want = sorted(norm_cidr(c) for c in src_cidrs)
     res = MatchResult(action="create")
@@ -114,7 +115,7 @@ def match(dst_ops, net: Network, src_cidrs: list[str], dst_physnet: str,
     if cands:
         d = cands[0]
         subs = [s for s in dst_ops.subnets_of(d.id)]
-        have = sorted(norm_cidr(s.cidr) for s in subs if s.ip_version == 4)
+        have = sorted(norm_cidr(s.cidr) for s in subs if s.ip_version == 4 or include_ipv6)
         res.dst, res.dst_subnets = d, subs
         if owned_by_journal(d, net, journal_entry, journal_created_ts, len(subs)):
             res.action = "resume"

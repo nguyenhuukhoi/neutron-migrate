@@ -32,9 +32,9 @@ def occupied(src_ports, src_subnets_v4, dst_ports, exclude) -> dict:
 def choose(occ: ipplan.Occupied, skip_first: int) -> MetadataChoice:
     x = ipplan.pick_up(occ, skip_first)
     first = int(occ.net.network_address) + 1 + skip_first
-    return MetadataChoice(ip=ipplan.ip_str(x) if x is not None else None,
+    return MetadataChoice(ip=ipplan.ip_str(x, occ.net.version) if x is not None else None,
                           why_not_first=ipplan.why_not_first(occ, x, skip_first),
-                          first=ipplan.ip_str(first))
+                          first=ipplan.ip_str(first, occ.net.version))
 
 
 def choose_all(src_ports, src_subnets_v4, dst_ports, exclude, skip_first: int,

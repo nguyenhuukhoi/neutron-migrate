@@ -121,6 +121,12 @@ def impact_lines(inv: NetInventory, entries: list[dict]) -> list[str]:
             continue
         vm_ports = [p for p in inv.ports if (p.device_owner or "").startswith("compute:")
                     and any(f["subnet_id"] == sid for f in p.fixed_ips)]
+        if s.ip_version == 6:
+            lines.append(f"IMPACT {label(inv.network.name, inv.network.id)}/{label(s.name, s.id)}: "
+                         f"{len(vm_ports)} VM ports; DHCPv6 service is cycled; verify DHCPv6 renew, DNS, "
+                         "RA/default route and IPv6 metadata separately. IPv4 lease/metadata-route assumptions "
+                         "do not apply. Run off-hours.")
+            continue
         isolated = not any(p.device_owner in ROUTER_INTERFACE_OWNERS and
                            any(f["subnet_id"] == sid and f["ip_address"] == s.gateway_ip for f in p.fixed_ips)
                            for p in inv.ports)

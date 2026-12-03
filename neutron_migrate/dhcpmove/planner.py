@@ -1,7 +1,7 @@
 """Target IP plan for every DHCP-agent port of a network (DESIGN-V2 §5).
 
 One journal entry per DHCP port. ``after`` keeps every non-planned fixed IP unchanged
-(IPv6, DHCP-disabled subnets, /32), so a single PUT carries the full fixed_ips list.
+(non-selected IPv6, DHCP-disabled subnets, host prefixes), so PUT keeps all fixed IPs.
 """
 
 from __future__ import annotations
@@ -15,26 +15,45 @@ from neutron_migrate.dhcpmove.inventory import NetInventory, agent_for_device
 ROLLBACKABLE = ("ip_updated", "removed", "added", "applied_api_only", "applied")
 
 
-def eligible_subnets(inv: NetInventory, issues: list[Issue] | None = None) -> dict:
-    """subnet_id -> Subnet for subnets dhcp-move plans (v4, DHCP on, prefixlen <= 31)."""
+def eligible_subnets(inv: NetInventory, issues: list[Issue] | None = None, include_ipv6: bool = False) -> dict:
+    """IPv4 and optionally stateful IPv6 subnets with DHCP enabled and usable addresses."""
     out = {}
     dhcp_subnets = {f["subnet_id"] for p in inv.dhcp_ports for f in p.fixed_ips}
     net_label = label(inv.network.name, inv.network.id)
     for s in inv.subnets:
         sub_label = label(s.name, s.id)
-        if s.ip_version != 4:
+        if s.ip_version != 4 and not include_ipv6:
             if issues is not None:
                 issues.append(Issue("WARN", f"IPv6 out of scope: subnet {s.cidr} skipped, its DHCP IPs stay",
                                     network=net_label, subnet=sub_label))
             continue
+        if s.ip_version == 6:
+            if s.ipv6_ra_mode and s.ipv6_ra_mode != s.ipv6_address_mode:
+                if issues is not None:
+                    issues.append(Issue("ERROR", "inconsistent IPv6 RA/address modes", network=net_label,
+                                        subnet=sub_label))
+                continue
+            if issues is not None:
+                issues.append(Issue("INFO", f"IPv6 mode={s.ipv6_address_mode or 'unset'}, RA={s.ipv6_ra_mode or 'unset'}",
+                                    network=net_label, subnet=sub_label))
+            if s.ipv6_address_mode in ("slaac", "dhcpv6-stateless"):
+                if issues is not None:
+                    issues.append(Issue("INFO", "auto-addressed IPv6: DHCP IPs preserved, no relocation",
+                                        network=net_label, subnet=sub_label))
+                continue
+            if s.enable_dhcp and s.ipv6_address_mode != "dhcpv6-stateful":
+                if issues is not None:
+                    issues.append(Issue("ERROR", "IPv6 DHCP mode unset or unsupported: cannot relocate safely",
+                                        network=net_label, subnet=sub_label))
+                continue
         if not s.enable_dhcp:
             if issues is not None and s.id in dhcp_subnets:
                 issues.append(Issue("INFO", "enable_dhcp=False: subnet skipped", network=net_label,
                                     subnet=sub_label))
             continue
-        if ipaddress.ip_network(s.cidr, strict=False).prefixlen >= 32:
+        if ipplan.last_usable(ipaddress.ip_network(s.cidr, strict=False)) is None:
             if issues is not None:
-                issues.append(Issue("WARN", f"/32 subnet {s.cidr} has no assignable address: skipped",
+                issues.append(Issue("WARN", f"host subnet {s.cidr} has no assignable address: skipped",
                                     network=net_label, subnet=sub_label))
             continue
         out[s.id] = s
@@ -69,7 +88,7 @@ def plan_port(port, inv: NetInventory, subnets: dict, occ: dict, issues: list[Is
             after.append(dict(f))
             continue
         why[sid] = ipplan.why_not_last(o, target)
-        after.append({"subnet_id": sid, "ip_address": ipplan.ip_str(target)})
+        after.append({"subnet_id": sid, "ip_address": ipplan.ip_str(target, o.net.version)})
         if target != self_ip:
             o.add(target, {"kind": "dhcp-plan", "port_id": port.id, "port_name": port.name or "",
                            "device_owner": port.device_owner})
@@ -104,8 +123,8 @@ def new_entry(inv: NetInventory, port, agent, project_name: str, planned: dict) 
 
 
 def plan_network(inv: NetInventory, agents: list, exclude, project_name: str,
-                 issues: list[Issue]) -> list[dict]:
-    subnets = eligible_subnets(inv, issues)
+                 issues: list[Issue], include_ipv6: bool = False) -> list[dict]:
+    subnets = eligible_subnets(inv, issues, include_ipv6)
     occ = build_occ(inv, subnets, exclude)
     issues.extend(ipplan.covering_issues(occ, subnets, label(inv.network.name, inv.network.id)))
     entries = []
@@ -115,6 +134,14 @@ def plan_network(inv: NetInventory, agents: list, exclude, project_name: str,
         return (a.host if a else "~", p.id)
 
     for port in sorted(inv.dhcp_ports, key=order):
+        present = {f["subnet_id"] for f in port.fixed_ips}
+        missing = [s for s in subnets.values() if s.ip_version == 6 and s.id not in present]
+        if missing:
+            for s in missing:
+                issues.append(Issue("ERROR", "stateful IPv6 DHCP address not allocated on this port yet; "
+                                    "wait for DHCP agent subnet resync and rerun", network=label(inv.network.name, inv.network.id),
+                                    subnet=label(s.name, s.id), port=label(port.name, port.id)))
+            continue
         agent = agent_for_device(agents, port.device_id, inv.network.id)
         planned = plan_port(port, inv, subnets, occ, issues)
         if agent is None or planned is None:
@@ -127,10 +154,10 @@ def plan_network(inv: NetInventory, agents: list, exclude, project_name: str,
 
 
 def replan_entries(inv: NetInventory, entries: list[dict], todo: list[dict], exclude,
-                   issues: list[Issue]) -> None:
+                   issues: list[Issue], include_ipv6: bool = False) -> None:
     """Recompute ``todo`` entries in place against live state (resume of pending entries,
     409 replan). Targets of every other entry of the network count as 'dhcp-plan'."""
-    subnets = eligible_subnets(inv)
+    subnets = eligible_subnets(inv, issues, include_ipv6)
     occ = build_occ(inv, subnets, exclude)
     issues.extend(ipplan.covering_issues(occ, subnets, label(inv.network.name, inv.network.id)))
     todo_ids = {e["port_id"] for e in todo}

@@ -103,7 +103,7 @@ def host_route_issues(net, sub, ports) -> list[Issue]:
 
 
 def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, project_map: dict,
-         journal: jmod.Journal | None = None) -> tuple[list[dict], list[Issue], list[list[str]]]:
+         journal: jmod.Journal | None = None, include_ipv6: bool = False) -> tuple[list[dict], list[Issue], list[list[str]]]:
     """Return (journal network entries, issues, extra table rows for networks not journaled)."""
     issues: list[Issue] = []
     extra_rows: list[list[str]] = []
@@ -119,28 +119,32 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
     for net in sel.networks:
         nl = label(net.name, net.id)
         subnets = src_ops.subnets_of(net.id)
-        v4 = [s for s in subnets if s.ip_version == 4]
+        selected = [s for s in subnets if s.ip_version == 4 or include_ipv6]
+        v4 = [s for s in selected if s.ip_version == 4]
         for s in subnets:
-            if s.ip_version != 4:
+            if s.ip_version != 4 and not include_ipv6:
                 issues.append(Issue("WARN", f"IPv6 subnet {s.cidr} skipped (out of scope)", network=nl,
                                     subnet=label(s.name, s.id)))
         src_project = sel.project_name(net.project_id)
         dp = dst_projects.get(net.project_id)
-        if not v4:
+        if not selected:
             issues.append(Issue("WARN", "no IPv4 subnet: network skipped", network=nl))
             extra_rows.append([f"{src_project} -> {dp.name if dp else '?'}", nl, match_mod.vlan_text(net),
                                str(net.mtu or "-"), "skip (IPv6 only)", "-", "-", "-", "-", "-", "-", "-"])
             continue
         src_issues = match_mod.source_issues(net, dst_physnet)
-        for s in v4:
+        for s in selected:
             src_issues.extend(attrs_mod.subnet_issues(s, nl))
+        if any(s.ip_version == 6 for s in selected) and net.mtu and net.mtu < 1280:
+            src_issues.append(Issue("ERROR", "IPv6 requires network MTU >= 1280", network=nl))
         issues.extend(src_issues)
         if any(i.is_error for i in src_issues):
             extra_rows.append([f"{src_project} -> {dp.name if dp else '?'}", nl, match_mod.vlan_text(net),
                                str(net.mtu or "-"), "error", "-", "-", "-", "-", "-", "-", "-"])
             continue
 
-        m = match_mod.match(dst_ops, net, [s.cidr for s in v4], dst_physnet, j_entries.get(net.id), j_created)
+        m = match_mod.match(dst_ops, net, [s.cidr for s in selected], dst_physnet, j_entries.get(net.id), j_created,
+                            include_ipv6=include_ipv6)
         issues.extend(m.issues)
         ports = src_ops.ports_of(net.id)
         for s in v4:
@@ -151,7 +155,7 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
             if not s.dns_nameservers and m.action != "skip":
                 issues.append(dns_issue(net, s))
         dst_ports = dst_ops.ports_of(m.dst.id) if m.dst is not None else []
-        choices = metadata_ip.choose_all(ports, v4, dst_ports, exclude, skip_first, nl, issues)
+        choices = metadata_ip.choose_all(ports, selected, dst_ports, exclude, skip_first, nl, issues)
 
         net_attrs, net_tags = attrs_mod.network_attrs(net, dp.id if dp else None, dst_physnet, exts, issues)
         entry = {
@@ -173,32 +177,43 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
         if meta_ports:
             entry["dst"]["metadata_port_id"] = meta_ports[0].id
         dst_by_cidr = {match_mod.norm_cidr(s.cidr): s for s in m.dst_subnets}
-        for s in v4:
+        for s in selected:
             ch = choices[s.id]
             sl = label(s.name, s.id)
+            if s.ip_version == 6 and ch.ip is not None:
+                issues.append(Issue("INFO", f"IPv6 bootstrap IP {ch.ip}: create with this safe singleton pool, "
+                                    "initialize metadata then clear the pool", network=nl, subnet=sl))
             if ch.ip is None:
                 issues.append(Issue("ERROR", f"no assignable address for metadata port in {s.cidr}", network=nl,
                                     subnet=sl))
-            elif ch.ip != ch.first:
+            elif s.ip_version == 4 and ch.ip != ch.first:
                 issues.append(Issue("WARN", f"metadata IP {ch.ip} is not {ch.first}: {ch.why_not_first}", network=nl,
                                     subnet=sl))
             sattrs, stags = attrs_mod.subnet_attrs(s, None, dp.id if dp else None, ch.ip or "", exts)
             se = {
                 "src_id": s.id, "name": s.name, "cidr": match_mod.norm_cidr(s.cidr), "gateway_ip": s.gateway_ip,
                 "enable_dhcp": s.enable_dhcp, "pools_src": list(s.allocation_pools or []),
-                "metadata_ip": ch.ip, "why_not_first": ch.why_not_first, "dst_id": None,
+                "metadata_ip": ch.ip if s.ip_version == 4 else None, "why_not_first": ch.why_not_first, "dst_id": None,
+                "seed_ip": ch.ip if s.ip_version == 6 else None,
                 "metadata_ip_actual": None, "dst_pools": None, "step": "pending",
                 "attrs": sattrs, "tags": stags,
+                "ip_version": s.ip_version,
             }
             ds = dst_by_cidr.get(match_mod.norm_cidr(s.cidr))
             if ds is not None:
+                if s.ip_version == 6 and (ds.ipv6_address_mode != s.ipv6_address_mode or
+                                          ds.ipv6_ra_mode != s.ipv6_ra_mode or ds.enable_dhcp != s.enable_dhcp):
+                    issues.append(Issue("ERROR", "existing dest IPv6 subnet has different DHCP/RA modes",
+                                        network=nl, subnet=sl))
                 se["dst_id"] = ds.id
                 se["dst_pools"] = list(ds.allocation_pools or [])
                 actual = [f["ip_address"] for p in meta_ports for f in p.fixed_ips if f["subnet_id"] == ds.id]
                 se["metadata_ip_actual"] = actual[0] if actual else None
                 if m.action == "skip":
                     se["step"] = "existing"
-                    if se["metadata_ip_actual"] != ch.ip or se["dst_pools"] != single_pool(ch.ip):
+                    expected_pool = single_pool(ch.ip) if s.ip_version == 4 else []
+                    if ((s.ip_version == 4 and se["metadata_ip_actual"] != ch.ip) or
+                            se["dst_pools"] != expected_pool):
                         issues.append(Issue(
                             "WARN", f"existing dest subnet {ds.id}: metadata IP {se['metadata_ip_actual'] or '-'}, "
                                     f"pool [{pools_text(se['dst_pools'])}] (rule wants {ch.ip}, pool [{ch.ip}]); "
@@ -231,15 +246,22 @@ def quota_issues(dst_ops, entries: list[dict]) -> list[Issue]:
     for pid, n in need.items():
         try:
             q = dst_ops.quota_details(pid)
-        except Exception as exc:  # noqa: BLE001 - informational
-            out.append(Issue("WARN", f"cannot read dest quota of project {pid}: {exc}"))
+        except Exception as exc:  # noqa: BLE001 - fail preflight without writes
+            out.append(Issue("ERROR", f"cannot read dest quota of project {pid}: {exc}"))
             continue
         for res, count in n.items():
             d = q.get(res) or {}
-            limit, used = d.get("limit"), d.get("used") or 0
-            if limit is None or limit < 0:
+            limit = d.get("limit")
+            if not isinstance(limit, int):
+                out.append(Issue("ERROR", f"cannot check dest quota {res} of project {pid}: missing or invalid limit"))
                 continue
-            if used + count > limit:
-                out.append(Issue("WARN", f"dest quota {res} of project {pid}: used {used} + {count} to create > "
+            if limit < 0:
+                continue
+            used, reserved = d.get("used"), d.get("reserved", 0)
+            if any(not isinstance(v, int) or v < 0 for v in (used, reserved)):
+                out.append(Issue("ERROR", f"cannot check dest quota {res} of project {pid}: invalid used/reserved"))
+                continue
+            if used + reserved + count > limit:
+                out.append(Issue("ERROR", f"dest quota {res} of project {pid}: used {used} + reserved {reserved} + {count} to create > "
                                          f"limit {limit}"))
     return out

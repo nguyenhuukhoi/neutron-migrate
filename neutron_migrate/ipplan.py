@@ -1,4 +1,4 @@
-"""IPv4 address planning shared by dhcp-move (walk-down) and net-sync (walk-up).
+"""Family-aware address planning: DHCP relocation and IPv4 metadata allocation.
 
 ``Occupied`` holds, per subnet, single addresses (``points``: int -> record) and big
 ranges (``ranges``: (lo, hi, record)). Both walks run over merged runs with bisect,
@@ -21,8 +21,8 @@ def ip_int(ip: str) -> int:
     return int(ipaddress.ip_address(ip))
 
 
-def ip_str(value: int) -> str:
-    return str(ipaddress.IPv4Address(value))
+def ip_str(value: int, version: int = 4) -> str:
+    return str((ipaddress.IPv6Address if version == 6 else ipaddress.IPv4Address)(value))
 
 
 def as_net(cidr: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
@@ -33,10 +33,10 @@ def as_net(cidr: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
 def last_usable(net) -> int | None:
     """Highest address Neutron accepts for a fixed IP (ipam/utils.py check_subnet_ip).
 
-    prefixlen <= 30: broadcast - 1; /31: last address; /32: None (skip + warn).
+    IPv4: broadcast - 1, /31: last, /32: None. IPv6: last, /128: None.
     """
-    if net.version != 4:
-        raise ValueError("IPv4 only")
+    if net.version == 6:
+        return int(net[-1]) if net.prefixlen < 128 else None
     if net.prefixlen <= 30:
         return int(net.broadcast_address) - 1
     if net.prefixlen == 31:
@@ -46,15 +46,13 @@ def last_usable(net) -> int | None:
 
 def first_usable(net) -> int:
     """network + 1 for every prefixlen (conservative, L5)."""
-    if net.version != 4:
-        raise ValueError("IPv4 only")
     return int(net.network_address) + 1
 
 
 # --------------------------------------------------------------------- --exclude
-def parse_exclude(values: Iterable[str] | None) -> list[tuple[int, int]]:
-    """Parse ``IP``, ``CIDR`` and ``A-B`` (IPv4). Raises ValueError on bad input."""
-    out: list[tuple[int, int]] = []
+def parse_exclude(values: Iterable[str] | None) -> list[tuple[int, int, int]]:
+    """Parse IP/CIDR/range as (version, low, high), keeping address families distinct."""
+    out = []
     for raw in values or []:
         v = raw.strip()
         if not v:
@@ -62,16 +60,18 @@ def parse_exclude(values: Iterable[str] | None) -> list[tuple[int, int]]:
         try:
             if "-" in v:
                 a, b = (x.strip() for x in v.split("-", 1))
-                lo, hi = ipaddress.IPv4Address(a), ipaddress.IPv4Address(b)
+                lo, hi = ipaddress.ip_address(a), ipaddress.ip_address(b)
+                if lo.version != hi.version:
+                    raise ValueError(f"--exclude range mixes address families: {raw}")
                 if int(lo) > int(hi):
                     raise ValueError(f"--exclude range start > end: {raw}")
-                out.append((int(lo), int(hi)))
+                out.append((lo.version, int(lo), int(hi)))
             elif "/" in v:
-                n = ipaddress.IPv4Network(v, strict=False)
-                out.append((int(n.network_address), int(n.broadcast_address)))
+                n = ipaddress.ip_network(v, strict=False)
+                out.append((n.version, int(n.network_address), int(n.broadcast_address)))
             else:
-                a = int(ipaddress.IPv4Address(v))
-                out.append((a, a))
+                a = ipaddress.ip_address(v)
+                out.append((a.version, int(a), int(a)))
         except ipaddress.AddressValueError as exc:
             raise ValueError(f"invalid --exclude {raw!r}: {exc}") from None
         except ipaddress.NetmaskValueError as exc:
@@ -82,8 +82,8 @@ def parse_exclude(values: Iterable[str] | None) -> list[tuple[int, int]]:
 def exclude_text(values: Iterable[str] | None) -> list[str]:
     """Normalized, sorted --exclude list for journal selections."""
     items = []
-    for lo, hi in parse_exclude(values):
-        items.append(ip_str(lo) if lo == hi else f"{ip_str(lo)}-{ip_str(hi)}")
+    for version, lo, hi in parse_exclude(values):
+        items.append(ip_str(lo, version) if lo == hi else f"{ip_str(lo, version)}-{ip_str(hi, version)}")
     return sorted(set(items))
 
 
@@ -128,9 +128,9 @@ def _port_rec(kind: str, port, cloud: str | None, **extra) -> dict:
     return rec
 
 
-def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[int, int]] = (),
+def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[int, int, int]] = (),
                    cloud: str | None = None, occ: dict | None = None) -> dict[str, Occupied]:
-    """subnet_id -> Occupied for the IPv4 ``subnets``.
+    """subnet_id -> Occupied for the supplied IPv4/IPv6 subnets.
 
     A fixed IP is attributed to its subnet_id when known, otherwise to the subnet whose
     CIDR contains it (used by net-sync to merge DEST ports into SOURCE subnets).
@@ -143,8 +143,6 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
     nets = {}
     for s in subnets:
         n = as_net(s.cidr)
-        if n.version != 4:
-            continue
         nets[s.id] = n
         occ.setdefault(s.id, Occupied(net=n))
 
@@ -162,8 +160,6 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
                 ip_obj = ipaddress.ip_address(f["ip_address"])
             except (KeyError, ValueError):
                 continue
-            if ip_obj.version != 4:
-                continue
             sid = owner_of(ip_obj, f.get("subnet_id"))
             if sid:
                 occ[sid].add(int(ip_obj), _port_rec("port", p, cloud))
@@ -172,11 +168,9 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
                 target = ipaddress.ip_network(pair["ip_address"], strict=False)
             except (KeyError, ValueError):
                 continue
-            if target.version != 4:
-                continue
             is_host = target.num_addresses == 1
             for sid, n in nets.items():
-                if not target.overlaps(n):
+                if target.version != n.version or not target.overlaps(n):
                     continue
                 if not is_host and target.prefixlen <= n.prefixlen and n.subnet_of(target):
                     occ[sid].covering.append(_port_rec("aap-cover", p, cloud, cidr=str(target)))
@@ -198,10 +192,12 @@ def build_occupied(ports: Sequence, subnets: Sequence, exclude: Sequence[tuple[i
                 g = ipaddress.ip_address(s.gateway_ip)
             except ValueError:
                 g = None
-            if g is not None and g.version == 4:
+            if g is not None and g.version == nets[s.id].version:
                 occ[s.id].add(int(g), {"kind": "gateway"})
         n = nets[s.id]
-        for lo, hi in exclude:
+        for version, lo, hi in exclude:
+            if version != n.version:
+                continue
             a = max(lo, int(n.network_address))
             b = min(hi, int(n.broadcast_address))
             if a > b:
@@ -316,9 +312,9 @@ def _who(rec: dict) -> str:
     return rec.get("port_name") or rec.get("port_id") or "?"
 
 
-def explain(ip: int, rec: dict | None) -> str:
+def explain(ip: int, rec: dict | None, version: int = 4) -> str:
     """'<ip>: <why>' for an occupied address (DESIGN-V2 §5.3, DESIGN-NETSYNC §7.2)."""
-    s = ip_str(ip)
+    s = ip_str(ip, version)
     if rec is None:
         return f"{s}: not assignable"
     kind = rec.get("kind")
@@ -346,7 +342,7 @@ def why_not_last(occ: Occupied, target: int | None) -> str:
         return "-"
     if target == last:
         return "-"
-    return explain(last, occ.record_for(last))
+    return explain(last, occ.record_for(last), occ.net.version)
 
 
 def why_not_first(occ: Occupied, target: int | None, skip_first: int) -> str:
@@ -357,8 +353,8 @@ def why_not_first(occ: Occupied, target: int | None, skip_first: int) -> str:
     if rec is None:
         last = last_usable(occ.net)
         if last is None or first > last:
-            return f"{ip_str(first)}: outside usable range"
-    return explain(first, rec)
+            return f"{ip_str(first, occ.net.version)}: outside usable range"
+    return explain(first, rec, occ.net.version)
 
 
 def last_occupant(occ: Occupied) -> dict | None:
@@ -368,4 +364,4 @@ def last_occupant(occ: Occupied) -> dict | None:
     rec = occ.record_for(last)
     if rec is None:
         return None
-    return {"ip": ip_str(last), **rec}
+    return {"ip": ip_str(last, occ.net.version), **rec}

@@ -45,11 +45,11 @@ def network_attrs(net, dst_project_id: str, dst_physnet: str, exts: set[str],
 
 def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_ip: str,
                  exts: set[str]) -> tuple[dict, list[str]]:
-    """create_subnet kwargs: allocation pool = exactly the metadata IP (S7); gateway_ip copied even if null."""
+    """IPv4 pool = metadata IP; IPv6 pool = empty. Preserve gateway and IPv6 modes."""
     attrs: dict = {
         "name": sub.name,
         "network_id": dst_network_id,
-        "ip_version": 4,
+        "ip_version": sub.ip_version,
         "cidr": sub.cidr,
         "gateway_ip": sub.gateway_ip,
         "allocation_pools": [{"start": metadata_ip, "end": metadata_ip}],
@@ -61,6 +61,10 @@ def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_
     }
     if sub.service_types:
         attrs["service_types"] = list(sub.service_types)
+    if sub.ip_version == 6:
+        attrs["allocation_pools"] = []
+        attrs["ipv6_address_mode"] = sub.ipv6_address_mode
+        attrs["ipv6_ra_mode"] = sub.ipv6_ra_mode
     tags = list(sub.tags or []) + [marker(sub.id)]
     return attrs, tags
 
@@ -68,6 +72,21 @@ def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_
 def subnet_issues(sub, network_label: str) -> list[Issue]:
     out = []
     sl = label(sub.name, sub.id)
+    if sub.ip_version == 6:
+        modes = (None, "slaac", "dhcpv6-stateful", "dhcpv6-stateless")
+        am, ra = sub.ipv6_address_mode, sub.ipv6_ra_mode
+        if am not in modes or ra not in modes or (ra and ra != am) or (not sub.enable_dhcp and (am or ra)):
+            out.append(Issue("ERROR", f"invalid IPv6 modes: address={am}, RA={ra}, DHCP={sub.enable_dhcp}",
+                             network=network_label, subnet=sl))
+        out.append(Issue("INFO", f"IPv6 mode={am or 'unset'}, RA={ra or 'unset'}: final allocation pool empty; "
+                         "a metadata address may be retained after bootstrap",
+                         network=network_label, subnet=sl))
+        if am in ("slaac", "dhcpv6-stateless"):
+            out.append(Issue("WARN", "IPv6 auto-addressing bypasses allocation pools: preserve VM MACs and check "
+                             "address conflicts on the shared L2; an empty pool does not prevent SLAAC addresses",
+                             network=network_label, subnet=sl))
+        out.append(Issue("WARN", "IPv6 routers/RA are not migrated: retain or provide a compatible RA source on "
+                         "the shared L2; avoid conflicting router advertisements", network=network_label, subnet=sl))
     if sub.segment_id:
         out.append(Issue("ERROR", f"routed subnet (segment_id {sub.segment_id}) not supported", network=network_label,
                          subnet=sl))

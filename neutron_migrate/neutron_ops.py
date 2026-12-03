@@ -276,6 +276,9 @@ class NeutronOps:
     def create_subnet(self, attrs: dict) -> Subnet:
         return _subnet(self.conn.network.create_subnet(**attrs))
 
+    def update_subnet_pools(self, subnet_id: str, pools: list) -> Subnet:
+        return _subnet(self.conn.network.update_subnet(subnet_id, allocation_pools=pools))
+
     def delete_subnet(self, subnet_id: str) -> None:
         self.conn.network.delete_subnet(subnet_id, ignore_missing=False)
 
