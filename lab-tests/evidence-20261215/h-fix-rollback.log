@@ -1,0 +1,14 @@
+$ neutron-migrate net-sync --rollback /root/nmra-20261215/journals/net-sync-c29ce63f-9597-4770-83d5-392a5a685f2b.json -y   [code=fix]
+net-sync ROLLBACK  journal=/root/nmra-20261215/journals/net-sync-c29ce63f-9597-4770-83d5-392a5a685f2b.json  dst=http://203.0.113.128:5000  mode=apply
+
+ROLLBACK PLAN
+NETWORK             VLAN  DST NETWORK                           DST SUBNETS                                                                 ACTION
+------------------  ----  ------------------------------------  --------------------------------------------------------------------------  ----------------------------
+nmra-20261215-v110  110   0f16396e-ab9f-4b34-a405-49f860988e8e  71b78b1b-e38a-4676-ba8e-bbdb58317d9b, 720cbc69-9acf-4120-a5f4-864d769d7702  delete 2 subnet(s) + network
+[1/1] net=nmra-20261215-v110
+  R2 deleted subnet 71b78b1b-e38a-4676-ba8e-bbdb58317d9b (2001:db8:110::/64)
+  R2 deleted subnet 720cbc69-9acf-4120-a5f4-864d769d7702 (10.110.0.64/26)
+  R3 deleted network 0f16396e-ab9f-4b34-a405-49f860988e8e
+
+ROLLED BACK: journal /root/nmra-20261215/journals/net-sync-c29ce63f-9597-4770-83d5-392a5a685f2b.json
+exit=0

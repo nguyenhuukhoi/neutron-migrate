@@ -1,0 +1,22 @@
+$ neutron-migrate net-sync --network nmra-20261215-v110 --include-ipv6 --dry-run   [code=fix]
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=dry-run
+RESUMING journal /root/nmra-20261215/journals/net-sync-c29ce63f-9597-4770-83d5-392a5a685f2b.json (status apply_incomplete, created 2026-12-15T15:57:59.439Z)
+
+RESUME PLAN
+SRC PROJECT -> DST PROJECT  NETWORK             VLAN  MTU   ACTION  SUBNET                 CIDR               DHCP  SRC POOLS                              DST POOL                     METADATA IP  WHY NOT FIRST IP
+--------------------------  ------------------  ----  ----  ------  ---------------------  -----------------  ----  -------------------------------------  ---------------------------  -----------  ----------------
+admin -> admin              nmra-20261215-v110  110   1400  create  nmra-20261215-v110-v6  2001:db8:110::/64  no    2001:db8:110::1000-2001:db8:110::ffff  [] (explicit IP / autoconf)  -            -
+admin -> admin              nmra-20261215-v110  110   1400  create  nmra-20261215-v110-v4  10.110.0.64/26     yes   10.110.0.100-10.110.0.126              [10.110.0.68]                10.110.0.68  -
+PLAN: 1 networks to create, 0 matched (skip), 3 warnings
+
+PREFLIGHT
+LEVEL  NETWORK             SUBNET                 REASON
+-----  ------------------  ---------------------  -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+WARN   nmra-20261215-v110  nmra-20261215-v110-v6  IPv6 routers/RA are not migrated: retain or provide a compatible RA source on the shared L2; avoid conflicting router advertisements
+WARN   nmra-20261215-v110  nmra-20261215-v110-v4  source DHCP ports not relocated (run dhcp-move first): 10.110.0.100, 10.110.0.101
+WARN   nmra-20261215-v110  nmra-20261215-v110-v4  source subnet nmra-20261215-v110-v4 has no dns_nameservers: on the source VMs use the DHCP port IPs as DNS (dnsmasq), on the dest OVN will hand out its default (ml2 [ovn] dns_servers or the neutron-server host resolv.conf, e.g. 127.0.0.53). Set dns_nameservers on the source subnet before syncing, or configure [ovn] dns_servers on the dest.
+INFO   nmra-20261215-v110  nmra-20261215-v110-v6  IPv6 mode=unset, RA=unset: final allocation pool empty; a metadata address may be retained after bootstrap
+INFO   nmra-20261215-v110  nmra-20261215-v110-v6  IPv6 bootstrap IP 2001:db8:110::4: create with this safe singleton pool, initialize metadata then clear the pool
+
+DRY-RUN: nothing changed. Apply with the same command and -y instead of --dry-run.
+exit=0

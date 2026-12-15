@@ -167,6 +167,44 @@ def test_ipv6_sync_resume_and_selection_guard(h):
     assert len(h.dst.subnets_) == 1
 
 
+@pytest.mark.parametrize("address_mode", ["slaac", "dhcpv6-stateless", "dhcpv6-stateful"])
+def test_ipv6_sync_unset_ra_mode_is_omitted_not_null(h, capsys, address_mode):
+    """RA from a physical router: source has an address mode but no ipv6_ra_mode.
+    Neutron answers an explicit null with 400 'None is not in valid_values'."""
+    net = h.src.add_network("v6")
+    h.src.new_agent("net1")
+    h.src.add_subnet(net, "2001:db8:100::/64", name="sub-v6", ipv6_address_mode=address_mode, ipv6_ra_mode=None)
+    args = ("--network", "v6", "--include-ipv6")
+    assert h.sync(*args, "--dry-run") == 0
+    assert f"IPv6 mode={address_mode}, RA=unset" in capsys.readouterr().out
+    assert h.sync(*args, "-y") == 0
+    body = next(c[1] for c in h.dst.calls if c[0] == "create_subnet")
+    assert "ipv6_ra_mode" not in body and body["ipv6_address_mode"] == address_mode
+    dst = next(iter(h.dst.subnets_.values()))
+    assert dst.ipv6_ra_mode is None and dst.ipv6_address_mode == address_mode
+    assert h.sync(*args, "-y") == 0
+    assert "skip (match)" in capsys.readouterr().out
+
+
+def test_ipv6_sync_resumes_old_journal_with_null_modes(h):
+    """A journal written before the fix stores the unset modes as null: the resumed create omits them."""
+    net = h.src.add_network("v6")
+    h.src.new_agent("net1")
+    h.src.add_subnet(net, "2001:db8:100::/64", name="sub-v6", ipv6_address_mode="slaac", ipv6_ra_mode=None)
+    crash(h.dst, "create_subnet", after=False)
+    assert h.sync("--network", "v6", "--include-ipv6", "-y") == 4
+    path = h.journals("net-sync")[0]
+    data = json.load(open(path, encoding="utf-8"))
+    se = data["networks"][0]["subnets"][0]
+    assert "ipv6_ra_mode" not in se["attrs"]
+    se["attrs"]["ipv6_ra_mode"] = None  # what the pre-fix planner wrote
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    assert h.sync("--network", "v6", "--include-ipv6", "-y") == 0
+    dst = next(iter(h.dst.subnets_.values()))
+    assert dst.ipv6_ra_mode is None and dst.ipv6_address_mode == "slaac"
+
+
 @pytest.mark.parametrize('after', [True, False])
 def test_ipv6_sync_resumes_bootstrap_pool_put(h, after):
     net=h.src.add_network('v6')

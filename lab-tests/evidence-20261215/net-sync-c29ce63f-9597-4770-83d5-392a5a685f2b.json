@@ -1,0 +1,206 @@
+{
+ "schema": 2,
+ "tool": "net-sync",
+ "tool_version": "2.0.0",
+ "transaction_id": "c29ce63f-9597-4770-83d5-392a5a685f2b",
+ "created_at": "2026-12-15T15:57:59.439Z",
+ "updated_at": "2026-12-15T15:58:50.239Z",
+ "src": {
+  "auth_url": "http://203.0.113.211:5000",
+  "username": "admin",
+  "project_name": "admin",
+  "region": "RegionOne"
+ },
+ "dst": {
+  "auth_url": "http://203.0.113.128:5000",
+  "username": "admin",
+  "project_name": "admin",
+  "region": "RegionOne"
+ },
+ "status": "rolled_back",
+ "selection": {
+  "src_auth_url": "http://203.0.113.211:5000",
+  "src_cred_project_id": "5716d1dcee5a4ca693d579c22e1a9e01",
+  "dst_auth_url": "http://203.0.113.128:5000",
+  "dst_cred_project_id": "0a5ad989318448b89f8ab5fd0b68c77f",
+  "project_ids": [],
+  "network_ids": [
+   "67d66da7-1992-4039-9b05-07893e5a2373"
+  ],
+  "project_map_sha256": null,
+  "metadata_skip_first": 3,
+  "exclude": [],
+  "dst_physnet": "physnet1",
+  "include_ipv6": true
+ },
+ "project_map_resolved": {
+  "5716d1dcee5a4ca693d579c22e1a9e01": "0a5ad989318448b89f8ab5fd0b68c77f"
+ },
+ "networks": [
+  {
+   "src": {
+    "id": "67d66da7-1992-4039-9b05-07893e5a2373",
+    "name": "nmra-20261215-v110",
+    "project_id": "5716d1dcee5a4ca693d579c22e1a9e01",
+    "vlan": 110,
+    "type": "vlan",
+    "physnet": "physnet1",
+    "mtu": 1400
+   },
+   "src_project_name": "admin",
+   "dst_project_name": "admin",
+   "action": "create",
+   "dst": {
+    "id": "0f16396e-ab9f-4b34-a405-49f860988e8e",
+    "project_id": "0a5ad989318448b89f8ab5fd0b68c77f",
+    "name": "nmra-20261215-v110",
+    "metadata_port_id": "8f0d4536-e76d-4ef9-8198-bf43497fd36b"
+   },
+   "network_attrs": {
+    "name": "nmra-20261215-v110",
+    "provider_network_type": "vlan",
+    "provider_physical_network": "physnet1",
+    "is_shared": false,
+    "is_router_external": false,
+    "is_admin_state_up": true,
+    "description": "",
+    "project_id": "0a5ad989318448b89f8ab5fd0b68c77f",
+    "provider_segmentation_id": 110,
+    "mtu": 1400,
+    "is_port_security_enabled": true
+   },
+   "network_tags": [
+    "netsync:src=67d66da7-1992-4039-9b05-07893e5a2373"
+   ],
+   "subnets": [
+    {
+     "src_id": "d909e8dc-90d3-418a-88ea-0ddc6c437430",
+     "name": "nmra-20261215-v110-v6",
+     "cidr": "2001:db8:110::/64",
+     "gateway_ip": "2001:db8:110::",
+     "enable_dhcp": false,
+     "pools_src": [
+      {
+       "start": "2001:db8:110::1000",
+       "end": "2001:db8:110::ffff"
+      }
+     ],
+     "metadata_ip": null,
+     "why_not_first": "-",
+     "dst_id": "71b78b1b-e38a-4676-ba8e-bbdb58317d9b",
+     "seed_ip": "2001:db8:110::4",
+     "metadata_ip_actual": null,
+     "dst_pools": [],
+     "step": "created",
+     "attrs": {
+      "name": "nmra-20261215-v110-v6",
+      "network_id": null,
+      "ip_version": 6,
+      "cidr": "2001:db8:110::/64",
+      "gateway_ip": "2001:db8:110::",
+      "allocation_pools": [],
+      "dns_nameservers": [],
+      "host_routes": [],
+      "is_dhcp_enabled": false,
+      "description": "",
+      "project_id": "0a5ad989318448b89f8ab5fd0b68c77f",
+      "ipv6_address_mode": null,
+      "ipv6_ra_mode": null
+     },
+     "tags": [
+      "netsync:src=d909e8dc-90d3-418a-88ea-0ddc6c437430"
+     ],
+     "ip_version": 6,
+     "rollback_deleted": true
+    },
+    {
+     "src_id": "ffdb32ae-1732-46f6-b30e-afc505f38f05",
+     "name": "nmra-20261215-v110-v4",
+     "cidr": "10.110.0.64/26",
+     "gateway_ip": "10.110.0.65",
+     "enable_dhcp": true,
+     "pools_src": [
+      {
+       "start": "10.110.0.100",
+       "end": "10.110.0.126"
+      }
+     ],
+     "metadata_ip": "10.110.0.68",
+     "why_not_first": "-",
+     "dst_id": "720cbc69-9acf-4120-a5f4-864d769d7702",
+     "seed_ip": null,
+     "metadata_ip_actual": "10.110.0.68",
+     "dst_pools": [
+      {
+       "start": "10.110.0.68",
+       "end": "10.110.0.68"
+      }
+     ],
+     "step": "created",
+     "attrs": {
+      "name": "nmra-20261215-v110-v4",
+      "network_id": null,
+      "ip_version": 4,
+      "cidr": "10.110.0.64/26",
+      "gateway_ip": "10.110.0.65",
+      "allocation_pools": [
+       {
+        "start": "10.110.0.68",
+        "end": "10.110.0.68"
+       }
+      ],
+      "dns_nameservers": [],
+      "host_routes": [],
+      "is_dhcp_enabled": true,
+      "description": "",
+      "project_id": "0a5ad989318448b89f8ab5fd0b68c77f"
+     },
+     "tags": [
+      "netsync:src=ffdb32ae-1732-46f6-b30e-afc505f38f05"
+     ],
+     "ip_version": 4,
+     "rollback_deleted": true
+    }
+   ],
+   "apply": {
+    "step": "done",
+    "error": null
+   },
+   "rollback": {
+    "step": "deleted"
+   },
+   "history": [
+    {
+     "at": "2026-12-15T15:57:59.450Z",
+     "phase": "apply",
+     "step": "network_creating",
+     "detail": ""
+    },
+    {
+     "at": "2026-12-15T15:58:00.460Z",
+     "phase": "apply",
+     "step": "network_created",
+     "detail": "0f16396e-ab9f-4b34-a405-49f860988e8e"
+    },
+    {
+     "at": "2026-12-15T15:58:18.083Z",
+     "phase": "apply",
+     "step": "subnets_created",
+     "detail": ""
+    },
+    {
+     "at": "2026-12-15T15:58:18.389Z",
+     "phase": "apply",
+     "step": "done",
+     "detail": ""
+    },
+    {
+     "at": "2026-12-15T15:58:50.228Z",
+     "phase": "rollback",
+     "step": "deleted",
+     "detail": "0f16396e-ab9f-4b34-a405-49f860988e8e"
+    }
+   ]
+  }
+ ]
+}

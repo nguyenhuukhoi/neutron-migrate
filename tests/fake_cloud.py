@@ -355,6 +355,10 @@ class FakeCloud:
         self.calls.append(("create_subnet", copy.deepcopy(attrs)))
         if "tags" in attrs and (self.reject_tags_in_post or "tag-creation" not in self.ext):
             raise exceptions.BadRequestException(message="Attribute 'tags' not allowed in POST")
+        for key in ("ipv6_ra_mode", "ipv6_address_mode"):  # real Neutron: explicit null is a 400
+            if key in attrs and attrs[key] is None:
+                raise exceptions.BadRequestException(
+                    message=f"Invalid input for {key}. Reason: None is not in valid_values.")
         net_id = attrs["network_id"]
         cidr = ipaddress.ip_network(attrs["cidr"], strict=False)
         for other in self.subnets_.values():

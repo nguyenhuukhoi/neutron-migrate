@@ -16,6 +16,7 @@ from neutron_migrate import journal as jmod
 from neutron_migrate.common import err_text
 from neutron_migrate.display import out
 from neutron_migrate.netsync import match as match_mod
+from neutron_migrate.netsync.attrs import create_subnet_body
 from neutron_migrate.netsync import metadata_ip
 from neutron_migrate.netsync.metadata_ip import DISTRIBUTED_OWNER
 from neutron_migrate.netsync.planner import pools_text, single_pool
@@ -217,7 +218,7 @@ class SyncEngine:
             elif x != se["metadata_ip"]:
                 out(f"  WARN metadata IP for {se['cidr']} changed since plan: {se['metadata_ip']} -> {x}")
                 se["metadata_ip"] = x
-            attrs = dict(se["attrs"])
+            attrs = create_subnet_body(se["attrs"])
             attrs["network_id"] = dst_id
             attrs["allocation_pools"] = single_pool(x)
             se["step"] = "subnet_creating"

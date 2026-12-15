@@ -43,6 +43,14 @@ def network_attrs(net, dst_project_id: str, dst_physnet: str, exts: set[str],
     return attrs, tags
 
 
+IPV6_MODE_KEYS = ("ipv6_address_mode", "ipv6_ra_mode")
+
+
+def create_subnet_body(attrs: dict) -> dict:
+    """Drop unset IPv6 modes (journals written before this fix stored them as null)."""
+    return {k: v for k, v in attrs.items() if not (k in IPV6_MODE_KEYS and v is None)}
+
+
 def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_ip: str,
                  exts: set[str]) -> tuple[dict, list[str]]:
     """IPv4 pool = metadata IP; IPv6 pool = empty. Preserve gateway and IPv6 modes."""
@@ -63,8 +71,10 @@ def subnet_attrs(sub, dst_network_id: str | None, dst_project_id: str, metadata_
         attrs["service_types"] = list(sub.service_types)
     if sub.ip_version == 6:
         attrs["allocation_pools"] = []
-        attrs["ipv6_address_mode"] = sub.ipv6_address_mode
-        attrs["ipv6_ra_mode"] = sub.ipv6_ra_mode
+        # Neutron rejects an explicit null ("None is not in valid_values"): send a mode only when set.
+        for key in IPV6_MODE_KEYS:
+            if getattr(sub, key):
+                attrs[key] = getattr(sub, key)
     tags = list(sub.tags or []) + [marker(sub.id)]
     return attrs, tags
 

@@ -1,0 +1,20 @@
+$ neutron-migrate net-sync --network nmra-20261215-v110 --include-ipv6 -y   [code=fix]
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK             VLAN  MTU   ACTION        SUBNET                 CIDR               DHCP  SRC POOLS                              DST POOL       METADATA IP             WHY NOT FIRST IP
+--------------------------  ------------------  ----  ----  ------------  ---------------------  -----------------  ----  -------------------------------------  -------------  ----------------------  ----------------
+admin -> admin              nmra-20261215-v110  110   1400  skip (match)  nmra-20261215-v110-v6  2001:db8:110::/64  no    2001:db8:110::1000-2001:db8:110::ffff  []             - (existing)            -
+admin -> admin              nmra-20261215-v110  110   1400  skip (match)  nmra-20261215-v110-v4  10.110.0.64/26     yes   10.110.0.100-10.110.0.126              [10.110.0.68]  10.110.0.68 (existing)  -
+PLAN: 0 networks to create, 1 matched (skip), 2 warnings
+
+PREFLIGHT
+LEVEL  NETWORK             SUBNET                 REASON
+-----  ------------------  ---------------------  ------------------------------------------------------------------------------------------------------------------------------------
+WARN   nmra-20261215-v110  nmra-20261215-v110-v6  IPv6 routers/RA are not migrated: retain or provide a compatible RA source on the shared L2; avoid conflicting router advertisements
+WARN   nmra-20261215-v110  nmra-20261215-v110-v4  source DHCP ports not relocated (run dhcp-move first): 10.110.0.100, 10.110.0.101
+INFO   nmra-20261215-v110  nmra-20261215-v110-v6  IPv6 mode=unset, RA=unset: final allocation pool empty; a metadata address may be retained after bootstrap
+INFO   nmra-20261215-v110  nmra-20261215-v110-v6  IPv6 bootstrap IP 2001:db8:110::4: create with this safe singleton pool, initialize metadata then clear the pool
+
+Nothing to create (every selected network already matches on dest).
+exit=0
