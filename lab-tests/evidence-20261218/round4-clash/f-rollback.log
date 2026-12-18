@@ -1,0 +1,69 @@
+$ neutron-migrate net-sync --rollback /root/nmpl-20261218/journals/net-sync-9b678c42-5fc8-494b-bf84-95cabc0256db.json --pause 10 -y
+net-sync ROLLBACK  journal=/root/nmpl-20261218/journals/net-sync-9b678c42-5fc8-494b-bf84-95cabc0256db.json  dst=http://203.0.113.128:5000  mode=apply
+
+ROLLBACK PLAN
+NETWORK             VLAN  DST NETWORK                           DST SUBNETS                           ACTION
+------------------  ----  ------------------------------------  ------------------------------------  ----------------------------
+nmpl-20261218-v108  108   05d340b8-e9d7-4bf1-87f3-fc3c405ae26b  -                                     SKIP (pre-existing)
+nmpl-20261218-v106  106   afcb7174-6190-41c5-81f9-84662601492e  fd12381a-5010-485e-93fe-668be0fb95e8  delete 1 subnet(s) + network
+nmpl-20261218-v105  105   2d6e7afc-281a-43e6-8a6b-5eccade646ad  16748f01-86c8-4b7f-93f5-e84c960c3bf2  delete 1 subnet(s) + network
+[1/3] net=nmpl-20261218-v108  SKIP (pre-existing)
+[2/3] net=nmpl-20261218-v106
+  R2 deleted subnet fd12381a-5010-485e-93fe-668be0fb95e8 (10.106.0.0/24)
+  R3 deleted network afcb7174-6190-41c5-81f9-84662601492e
+[3/3] net=nmpl-20261218-v105
+  R2 deleted subnet 16748f01-86c8-4b7f-93f5-e84c960c3bf2 (10.105.0.0/24)
+  R3 deleted network 2d6e7afc-281a-43e6-8a6b-5eccade646ad
+  QUOTA restored project=0a5ad989318448b89f8ab5fd0b68c77f subnet: 5
+
+ROLLED BACK: journal /root/nmpl-20261218/journals/net-sync-9b678c42-5fc8-494b-bf84-95cabc0256db.json
+
+source DHCP relocation: rolling back ../journals/dhcp-move-d897abe7-59d4-4707-b8ae-24592ef194b7.json
+dhcp-move ROLLBACK  journal=../journals/dhcp-move-d897abe7-59d4-4707-b8ae-24592ef194b7.json  cloud=http://203.0.113.211:5000  mode=apply
+
+ROLLBACK PLAN
+PROJECT  NETWORK             SUBNET                 PORT                                  AGENT          CURRENT IP    TARGET IP   STEP
+-------  ------------------  ---------------------  ------------------------------------  -------------  ------------  ----------  ---------
+admin    nmpl-20261218-v106  nmpl-20261218-v106-v4  fc7384dd-3ae6-42bc-8871-f105b66d2460  lab-ovsdhcp-2  10.106.0.253  10.106.0.3  applied/-
+admin    nmpl-20261218-v106  nmpl-20261218-v106-v4  95144179-25b5-44f2-b0bb-620b5fabdb6d  lab-ovsdhcp-1  10.106.0.254  10.106.0.2  applied/-
+admin    nmpl-20261218-v105  nmpl-20261218-v105-v4  8cec9bcb-2184-413a-b13a-f0342badb2fb  lab-ovsdhcp-2  10.105.0.253  10.105.0.3  applied/-
+admin    nmpl-20261218-v105  nmpl-20261218-v105-v4  07c48c80-b285-4dde-aa21-d37cebdc8a5a  lab-ovsdhcp-1  10.105.0.254  10.105.0.2  applied/-
+[1/4] net=nmpl-20261218-v106 (de931c82-0e15-4c78-bc6a-29b3a62a041f) port=fc7384dd-3ae6-42bc-8871-f105b66d2460 agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.106.0.253 -> 10.106.0.3  rev 9->10
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.6s (DHCP gap on lab-ovsdhcp-2: 6.9s API-observed)
+  pause 10s
+[2/4] net=nmpl-20261218-v106 (de931c82-0e15-4c78-bc6a-29b3a62a041f) port=95144179-25b5-44f2-b0bb-620b5fabdb6d agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.106.0.254 -> 10.106.0.2  rev 9->10
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 2.3s (DHCP gap on lab-ovsdhcp-1: 4.7s API-observed)
+  pause 10s
+[3/4] net=nmpl-20261218-v105 (c879e709-2b82-4f9a-b2d5-a5ab830e04bf) port=8cec9bcb-2184-413a-b13a-f0342badb2fb agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.105.0.253 -> 10.105.0.3  rev 9->10
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+  pause 10s
+[4/4] net=nmpl-20261218-v105 (c879e709-2b82-4f9a-b2d5-a5ab830e04bf) port=07c48c80-b285-4dde-aa21-d37cebdc8a5a agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.105.0.254 -> 10.105.0.2  rev 9->10
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-1: 6.9s API-observed)
+
+ROLLED BACK: 4 ports; journal ../journals/dhcp-move-d897abe7-59d4-4707-b8ae-24592ef194b7.json
+manual data-plane checks:
+  on lab-ovsdhcp-2: ip netns exec qdhcp-de931c82-0e15-4c78-bc6a-29b3a62a041f ip -br addr
+  on lab-ovsdhcp-2: ps -ef | grep dnsmasq | grep de931c82-0e15-4c78-bc6a-29b3a62a041f
+  on lab-ovsdhcp-2: grep -E "reserved|Starting network de931c82-0e15-4c78-bc6a-29b3a62a041f" /var/log/kolla/neutron/dhcp-agent.log
+  on lab-ovsdhcp-1: ip netns exec qdhcp-de931c82-0e15-4c78-bc6a-29b3a62a041f ip -br addr
+  on lab-ovsdhcp-1: ps -ef | grep dnsmasq | grep de931c82-0e15-4c78-bc6a-29b3a62a041f
+  on lab-ovsdhcp-1: grep -E "reserved|Starting network de931c82-0e15-4c78-bc6a-29b3a62a041f" /var/log/kolla/neutron/dhcp-agent.log
+  on lab-ovsdhcp-2: ip netns exec qdhcp-c879e709-2b82-4f9a-b2d5-a5ab830e04bf ip -br addr
+  on lab-ovsdhcp-2: ps -ef | grep dnsmasq | grep c879e709-2b82-4f9a-b2d5-a5ab830e04bf
+  on lab-ovsdhcp-2: grep -E "reserved|Starting network c879e709-2b82-4f9a-b2d5-a5ab830e04bf" /var/log/kolla/neutron/dhcp-agent.log
+  on lab-ovsdhcp-1: ip netns exec qdhcp-c879e709-2b82-4f9a-b2d5-a5ab830e04bf ip -br addr
+  on lab-ovsdhcp-1: ps -ef | grep dnsmasq | grep c879e709-2b82-4f9a-b2d5-a5ab830e04bf
+  on lab-ovsdhcp-1: grep -E "reserved|Starting network c879e709-2b82-4f9a-b2d5-a5ab830e04bf" /var/log/kolla/neutron/dhcp-agent.log
+exit=0

@@ -98,3 +98,16 @@ the source (decision D2: existing networks are not checked).
 * 3 DHCP agents: unit tests only (the lab has 2 agents).
 * A VM renewing DHCP during the run: measured earlier (0 s gap with 2 agents, 6-9 s with 1); the
   relocation engine is unchanged.
+
+## Round 4: duplicate metadata IP stops the run (`16acfaf`)
+
+User decision after round 3: an existing dest metadata IP that is alive on the source stops the run.
+Same setup as round 3. Evidence: [lab-tests/evidence-20261218/round4-clash/](lab-tests/evidence-20261218/round4-clash/).
+
+| # | Command | Result |
+|---|---|---|
+| G | `net-sync --network v105 --network v106 --network v107 --network v108 --auto-quota -y` | exit 3: `ERROR nmpl-20261218-v107 ... existing dest metadata IP conflicts with the source: 10.107.0.2: used by SOURCE port ... (network:dhcp); fix the dest subnet/metadata port before syncing`, `nothing changed` |
+| H | same without v107 | exit 0, `DHCP-MOVE done: 4 ports at their target`, `APPLIED` |
+| I | `--rollback <journal> -y` | exit 0; teardown, dest subnet quota back to 100 |
+
+Unit tests: `230 passed` (the clash is also checked for a VM fixed IP, an allowed address pair and the source gateway).
