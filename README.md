@@ -18,9 +18,18 @@ Python >= 3.10. Runtime dependencies: `openstacksdk`, `PyYAML`. `bash` is needed
 (run it on the Linux deployment node).
 
 ```bash
+git clone https://github.com/nguyenhuukhoi/neutron-migrate.git ~/neutron-migrate
 python3 -m venv ~/neutron-migrate-venv
-~/neutron-migrate-venv/bin/pip install /path/to/dhcp-ip-relocation      # installs the neutron-migrate command
+~/neutron-migrate-venv/bin/pip install ~/neutron-migrate      # installs the neutron-migrate command
 ~/neutron-migrate-venv/bin/neutron-migrate --help
+```
+
+Upgrade to the latest `main` (the version number does not change between fixes, so force the reinstall;
+`--no-deps` keeps the installed openstacksdk/PyYAML):
+
+```bash
+git -C ~/neutron-migrate pull
+~/neutron-migrate-venv/bin/pip install --force-reinstall --no-deps ~/neutron-migrate
 ```
 
 ## Credentials (rc files)
