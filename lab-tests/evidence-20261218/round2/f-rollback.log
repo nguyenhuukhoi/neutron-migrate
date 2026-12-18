@@ -1,0 +1,44 @@
+$ neutron-migrate net-sync --rollback /root/nmdm-20261218/journals/net-sync-f63dfb29-f437-4994-af31-7d6fef738924.json --pause 15 -y
+net-sync ROLLBACK  journal=/root/nmdm-20261218/journals/net-sync-f63dfb29-f437-4994-af31-7d6fef738924.json  dst=http://203.0.113.128:5000  mode=apply
+
+ROLLBACK PLAN
+NETWORK             VLAN  DST NETWORK                           DST SUBNETS                           ACTION
+------------------  ----  ------------------------------------  ------------------------------------  ----------------------------
+nmdm-20261218-v109  109   6e6a0bf7-040c-4812-bcff-dd47f27e8c70  79bf977e-e6e6-4ed3-9c72-d953d3962120  delete 1 subnet(s) + network
+nmdm-20261218-v108  108   cd79c985-b91b-42b4-af96-cdab6a5e153f  -                                     SKIP (pre-existing)
+[1/2] net=nmdm-20261218-v109
+  R2 deleted subnet 79bf977e-e6e6-4ed3-9c72-d953d3962120 (10.109.0.0/24)
+  R3 deleted network 6e6a0bf7-040c-4812-bcff-dd47f27e8c70
+[2/2] net=nmdm-20261218-v108  SKIP (pre-existing)
+
+ROLLED BACK: journal /root/nmdm-20261218/journals/net-sync-f63dfb29-f437-4994-af31-7d6fef738924.json
+
+source DHCP relocation: rolling back /root/nmdm-20261218/journals/dhcp-move-d63891ad-24e9-406b-bbc4-9d9a7f8d5710.json
+dhcp-move ROLLBACK  journal=/root/nmdm-20261218/journals/dhcp-move-d63891ad-24e9-406b-bbc4-9d9a7f8d5710.json  cloud=http://203.0.113.211:5000  mode=apply
+
+ROLLBACK PLAN
+PROJECT  NETWORK             SUBNET                 PORT                                  AGENT          CURRENT IP    TARGET IP   STEP
+-------  ------------------  ---------------------  ------------------------------------  -------------  ------------  ----------  ---------
+admin    nmdm-20261218-v109  nmdm-20261218-v109-v4  f3d63c00-0a47-474e-a907-d83bc8b08f12  lab-ovsdhcp-2  10.109.0.253  10.109.0.2  applied/-
+admin    nmdm-20261218-v109  nmdm-20261218-v109-v4  a8ca3a28-d2f9-4588-8319-d81472d53604  lab-ovsdhcp-1  10.109.0.254  10.109.0.3  applied/-
+[1/2] net=nmdm-20261218-v109 (e6e136a3-0d18-45b1-9a7f-b80f059047f0) port=f3d63c00-0a47-474e-a907-d83bc8b08f12 agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.109.0.253 -> 10.109.0.2  rev 19->20
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 2.4s (DHCP gap on lab-ovsdhcp-2: 4.7s API-observed)
+  pause 15s
+[2/2] net=nmdm-20261218-v109 (e6e136a3-0d18-45b1-9a7f-b80f059047f0) port=a8ca3a28-d2f9-4588-8319-d81472d53604 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.109.0.254 -> 10.109.0.3  rev 19->20
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+
+ROLLED BACK: 2 ports; journal /root/nmdm-20261218/journals/dhcp-move-d63891ad-24e9-406b-bbc4-9d9a7f8d5710.json
+manual data-plane checks:
+  on lab-ovsdhcp-2: ip netns exec qdhcp-e6e136a3-0d18-45b1-9a7f-b80f059047f0 ip -br addr
+  on lab-ovsdhcp-2: ps -ef | grep dnsmasq | grep e6e136a3-0d18-45b1-9a7f-b80f059047f0
+  on lab-ovsdhcp-2: grep -E "reserved|Starting network e6e136a3-0d18-45b1-9a7f-b80f059047f0" /var/log/kolla/neutron/dhcp-agent.log
+  on lab-ovsdhcp-1: ip netns exec qdhcp-e6e136a3-0d18-45b1-9a7f-b80f059047f0 ip -br addr
+  on lab-ovsdhcp-1: ps -ef | grep dnsmasq | grep e6e136a3-0d18-45b1-9a7f-b80f059047f0
+  on lab-ovsdhcp-1: grep -E "reserved|Starting network e6e136a3-0d18-45b1-9a7f-b80f059047f0" /var/log/kolla/neutron/dhcp-agent.log
+exit=0

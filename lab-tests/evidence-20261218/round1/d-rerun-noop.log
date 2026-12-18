@@ -1,0 +1,25 @@
+$ neutron-migrate net-sync --network nmdm-20261218-v109 --network nmdm-20261218-v108 --network dhcp-test-net --pause 15 -y
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+DHCP-MOVE PLAN (source, networks to create)
+PROJECT  NETWORK  SUBNET  PORT  AGENT  CURRENT IP  TARGET IP  WHY NOT LAST IP
+-------  -------  ------  ----  -----  ----------  ---------  ---------------
+DHCP-MOVE: 0 ports to change, 0 skipped
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK             VLAN   MTU   ACTION           SUBNET                 CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP            WHY NOT FIRST IP
+--------------------------  ------------------  -----  ----  ---------------  ---------------------  -------------  ----  -----------------------  ------------  ---------------------  ----------------
+admin -> admin              nmdm-20261218-v108  108    1400  skip (match)     nmdm-20261218-v108-v4  10.108.0.0/24  yes   10.108.0.2-10.108.0.200  [10.108.0.8]  10.108.0.8 (existing)  -
+admin -> admin              nmdm-20261218-v109  109    1400  skip (match)     nmdm-20261218-v109-v4  10.109.0.0/24  yes   10.109.0.2-10.109.0.200  [10.109.0.4]  10.109.0.4 (existing)  -
+admin -> admin              dhcp-test-net       vxlan  1450  skip (not vlan)  -                      -              -     -                        -             -                      -
+PLAN: 0 networks to create, 2 matched (skip), 1 warnings
+
+PREFLIGHT
+LEVEL  NETWORK             SUBNET                 REASON
+-----  ------------------  ---------------------  ---------------------------------------------------------------
+WARN   dhcp-test-net       -                      network type vxlan: skipped (net-sync handles vlan only)
+INFO   nmdm-20261218-v108  nmdm-20261218-v108-v4  exists on dest: metadata 10.108.0.8, pool [10.108.0.8]; skipped
+INFO   nmdm-20261218-v109  nmdm-20261218-v109-v4  exists on dest: metadata 10.109.0.4, pool [10.109.0.4]; skipped
+
+Nothing to create (every selected network already matches on dest).
+exit=0

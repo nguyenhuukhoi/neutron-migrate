@@ -1,0 +1,22 @@
+$ neutron-migrate net-sync --rollback /root/nmdm-20261218/journals/net-sync-d3187179-3d7a-4a17-92cd-06f6f75c3715.json --dry-run
+net-sync ROLLBACK  journal=/root/nmdm-20261218/journals/net-sync-d3187179-3d7a-4a17-92cd-06f6f75c3715.json  dst=http://203.0.113.128:5000  mode=dry-run
+
+ROLLBACK PLAN
+NETWORK             VLAN  DST NETWORK                           DST SUBNETS                           ACTION
+------------------  ----  ------------------------------------  ------------------------------------  ----------------------------
+nmdm-20261218-v109  109   f9846e0a-1054-401d-baea-322b8cf6b47a  0a955d35-1dd9-42d1-8452-4a5c98b08f1f  delete 1 subnet(s) + network
+nmdm-20261218-v108  108   cd79c985-b91b-42b4-af96-cdab6a5e153f  -                                     SKIP (pre-existing)
+
+DRY-RUN: nothing changed. Roll back with the same command and -y.
+
+source DHCP relocation: rolling back /root/nmdm-20261218/journals/dhcp-move-bba0c66e-c9be-4f10-9613-6e70b52e825a.json
+dhcp-move ROLLBACK  journal=/root/nmdm-20261218/journals/dhcp-move-bba0c66e-c9be-4f10-9613-6e70b52e825a.json  cloud=http://203.0.113.211:5000  mode=dry-run
+
+ROLLBACK PLAN
+PROJECT  NETWORK             SUBNET                 PORT                                  AGENT          CURRENT IP    TARGET IP   STEP
+-------  ------------------  ---------------------  ------------------------------------  -------------  ------------  ----------  ---------
+admin    nmdm-20261218-v109  nmdm-20261218-v109-v4  f3d63c00-0a47-474e-a907-d83bc8b08f12  lab-ovsdhcp-2  10.109.0.253  10.109.0.2  applied/-
+admin    nmdm-20261218-v109  nmdm-20261218-v109-v4  a8ca3a28-d2f9-4588-8319-d81472d53604  lab-ovsdhcp-1  10.109.0.254  10.109.0.3  applied/-
+
+DRY-RUN: nothing changed. Roll back with the same command and -y.
+exit=0

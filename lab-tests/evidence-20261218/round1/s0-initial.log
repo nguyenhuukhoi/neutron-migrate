@@ -1,0 +1,6 @@
+# source DHCP ports
+nmdm-20261218-v109: 10.109.0.2 10.109.0.3 
+nmdm-20261218-v108: 10.108.0.2 10.108.0.3 
+# dest
+nmdm-20261218-v109: (none)
+nmdm-20261218-v108: id=cd79c985-b91b-42b4-af96-cdab6a5e153f pools= metadata=10.108.0.8 

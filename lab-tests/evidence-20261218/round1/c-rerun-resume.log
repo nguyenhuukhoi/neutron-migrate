@@ -1,0 +1,50 @@
+$ neutron-migrate net-sync --network nmdm-20261218-v109 --network nmdm-20261218-v108 --network dhcp-test-net --pause 15 -y
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+RESUMING journal /root/nmdm-20261218/journals/net-sync-d3187179-3d7a-4a17-92cd-06f6f75c3715.json (status apply_incomplete, created 2026-12-18T06:48:36.020Z)
+
+DHCP-MOVE PLAN (source, networks to create)  resuming /root/nmdm-20261218/journals/dhcp-move-bba0c66e-c9be-4f10-9613-6e70b52e825a.json
+PROJECT  NETWORK             SUBNET                 PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  ------------------  ---------------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    nmdm-20261218-v108  nmdm-20261218-v108-v4  242c294b-3e67-440a-9079-d0be06bd3172  lab-ovsdhcp-1  10.108.0.3  10.108.0.254  -
+admin    nmdm-20261218-v108  nmdm-20261218-v108-v4  37e10d6d-62f1-4780-bf56-bd6a90ed5e40  lab-ovsdhcp-2  10.108.0.2  10.108.0.253  10.108.0.254: taken by DHCP port 242c294b-3e67-440a-9079-d0be06bd3172 in this plan
+admin    nmdm-20261218-v109  nmdm-20261218-v109-v4  a8ca3a28-d2f9-4588-8319-d81472d53604  lab-ovsdhcp-1  10.109.0.3  10.109.0.254  -
+admin    nmdm-20261218-v109  nmdm-20261218-v109-v4  f3d63c00-0a47-474e-a907-d83bc8b08f12  lab-ovsdhcp-2  10.109.0.2  10.109.0.253  10.109.0.254: used by port a8ca3a28-d2f9-4588-8319-d81472d53604 (network:dhcp)
+DHCP-MOVE: 3 ports to change, 0 skipped
+
+RESUME PLAN
+SRC PROJECT -> DST PROJECT  NETWORK             VLAN   MTU   ACTION           SUBNET                 CIDR           DHCP  SRC POOLS                DST POOL      METADATA IP            WHY NOT FIRST IP
+--------------------------  ------------------  -----  ----  ---------------  ---------------------  -------------  ----  -----------------------  ------------  ---------------------  ----------------
+admin -> admin              nmdm-20261218-v108  108    1400  skip (match)     nmdm-20261218-v108-v4  10.108.0.0/24  yes   10.108.0.2-10.108.0.200  [10.108.0.8]  10.108.0.8 (existing)  -
+admin -> admin              nmdm-20261218-v109  109    1400  create           nmdm-20261218-v109-v4  10.109.0.0/24  yes   10.109.0.2-10.109.0.200  [10.109.0.4]  10.109.0.4             -
+admin -> admin              dhcp-test-net       vxlan  1450  skip (not vlan)  -                      -              -     -                        -             -                      -
+PLAN: 1 networks to create, 1 matched (skip), 3 warnings
+
+PREFLIGHT
+LEVEL  NETWORK             SUBNET  REASON
+-----  ------------------  ------  -------------------------------------------------------------------------------------
+WARN   nmdm-20261218-v108  -       provider vlan network: physical devices may use the top addresses; consider --exclude
+WARN   nmdm-20261218-v109  -       provider vlan network: physical devices may use the top addresses; consider --exclude
+WARN   dhcp-test-net       -       network type vxlan: skipped (net-sync handles vlan only)
+
+journal: /root/nmdm-20261218/journals/net-sync-d3187179-3d7a-4a17-92cd-06f6f75c3715.json
+
+DHCP-MOVE journal: /root/nmdm-20261218/journals/dhcp-move-bba0c66e-c9be-4f10-9613-6e70b52e825a.json
+[1/2] net=nmdm-20261218-v109 (e6e136a3-0d18-45b1-9a7f-b80f059047f0) port=a8ca3a28-d2f9-4588-8319-d81472d53604 agent=lab-ovsdhcp-1  already applied
+[2/2] net=nmdm-20261218-v109 (e6e136a3-0d18-45b1-9a7f-b80f059047f0) port=f3d63c00-0a47-474e-a907-d83bc8b08f12 agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.109.0.2 -> 10.109.0.253  rev 4->5
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+DHCP-MOVE done: 2 ports at their target
+[1/2] net=nmdm-20261218-v108 vlan=108 mtu=1400  SKIP (match: cd79c985-b91b-42b4-af96-cdab6a5e153f)
+[2/2] net=nmdm-20261218-v109 vlan=109 mtu=1400
+  N1 network f9846e0a-1054-401d-baea-322b8cf6b47a
+  N2 subnet 10.109.0.0/24 0a955d35-1dd9-42d1-8452-4a5c98b08f1f pool [10.109.0.4] metadata 10.109.0.4 OK
+  N3 done
+
+APPLIED: journal /root/nmdm-20261218/journals/net-sync-d3187179-3d7a-4a17-92cd-06f6f75c3715.json
+rollback: neutron-migrate net-sync --src-rc /opt/ovsdhcp/admin-openrc.sh --dst-rc /root/dst-openrc.sh --rollback /root/nmdm-20261218/journals/net-sync-d3187179-3d7a-4a17-92cd-06f6f75c3715.json -y
+manual checks on dest:
+  docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=0a955d35-1dd9-42d1-8452-4a5c98b08f1f   # expect classless_static_route with 169.254.169.254/32,10.109.0.4 and server_id=10.109.0.1
+  on a dest compute with a VM of the network: ip netns exec ovnmeta-f9846e0a-1054-401d-baea-322b8cf6b47a ip -br addr
+exit=0
