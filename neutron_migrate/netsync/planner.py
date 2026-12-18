@@ -103,7 +103,8 @@ def host_route_issues(net, sub, ports) -> list[Issue]:
 
 
 def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, project_map: dict,
-         journal: jmod.Journal | None = None, include_ipv6: bool = False) -> tuple[list[dict], list[Issue], list[list[str]]]:
+         journal: jmod.Journal | None = None, include_ipv6: bool = False,
+         auto_quota: bool = False) -> tuple[list[dict], list[Issue], list[list[str]]]:
     """Return (journal network entries, issues, extra table rows for networks not journaled)."""
     issues: list[Issue] = []
     extra_rows: list[list[str]] = []
@@ -144,7 +145,7 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
             continue
 
         m = match_mod.match(dst_ops, net, [s.cidr for s in selected], dst_physnet, j_entries.get(net.id), j_created,
-                            include_ipv6=include_ipv6)
+                            include_ipv6=include_ipv6, expected_project_id=dp.id if dp else None)
         issues.extend(m.issues)
         ports = src_ops.ports_of(net.id)
         for s in v4:
@@ -211,13 +212,15 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
                 se["metadata_ip_actual"] = actual[0] if actual else None
                 if m.action == "skip":
                     se["step"] = "existing"
-                    expected_pool = single_pool(ch.ip) if s.ip_version == 4 else []
-                    if ((s.ip_version == 4 and se["metadata_ip_actual"] != ch.ip) or
+                    expected_pool = single_pool(ch.ip) if s.ip_version == 4 and s.enable_dhcp else []
+                    if ((s.ip_version == 4 and s.enable_dhcp and se["metadata_ip_actual"] != ch.ip) or
                             se["dst_pools"] != expected_pool):
                         issues.append(Issue(
-                            "WARN", f"existing dest subnet {ds.id}: metadata IP {se['metadata_ip_actual'] or '-'}, "
-                                    f"pool [{pools_text(se['dst_pools'])}] (rule wants {ch.ip}, pool [{ch.ip}]); "
-                                    "not changed", network=nl, subnet=sl))
+                            "ERROR", f"existing dest subnet {ds.id}: metadata IP {se['metadata_ip_actual'] or '-'}, "
+                                    f"pool [{pools_text(se['dst_pools'])}] (rule wants {ch.ip}, pool "
+                                    f"[{pools_text(expected_pool)}]); "
+                                    "unsafe allocation pool or metadata IP; correct it before syncing",
+                            network=nl, subnet=sl))
             entry["subnets"].append(se)
         if net.mtu:
             low = [d for d in physnet_nets if d.mtu and d.mtu < net.mtu and (m.dst is None or d.id != m.dst.id)
@@ -228,20 +231,27 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
                                             f"source mtu {net.mtu}: dest may reject it", network=nl))
         entries.append(entry)
 
-    issues.extend(quota_issues(dst_ops, entries))
+    issues.extend(quota_issues(dst_ops, entries, auto_quota=auto_quota))
     return entries, issues, extra_rows
 
 
-def quota_issues(dst_ops, entries: list[dict]) -> list[Issue]:
-    """P12: dest quota (network/subnet/port) >= what will be created."""
+def quota_needs(entries: list[dict]) -> dict[str, dict[str, int]]:
+    """Outstanding resources per dest project, including a network creating at a crash boundary."""
     need: dict[str, dict[str, int]] = {}
     for e in entries:
         if e["action"] != "create" or not e["dst"]["project_id"]:
             continue
         n = need.setdefault(e["dst"]["project_id"], {"network": 0, "subnet": 0, "port": 0})
-        n["network"] += 1
-        n["subnet"] += len(e["subnets"])
-        n["port"] += 1  # OVN metadata port
+        if not e["dst"]["id"]:
+            n["network"] += 1
+            n["port"] += 1  # OVN metadata port
+        n["subnet"] += sum(1 for se in e["subnets"] if not se["dst_id"])
+    return need
+
+
+def quota_issues(dst_ops, entries: list[dict], *, auto_quota: bool = False) -> list[Issue]:
+    """P12: check dest quota and describe any requested automatic increase."""
+    need = quota_needs(entries)
     out = []
     for pid, n in need.items():
         try:
@@ -262,6 +272,11 @@ def quota_issues(dst_ops, entries: list[dict]) -> list[Issue]:
                 out.append(Issue("ERROR", f"cannot check dest quota {res} of project {pid}: invalid used/reserved"))
                 continue
             if used + reserved + count > limit:
-                out.append(Issue("ERROR", f"dest quota {res} of project {pid}: used {used} + reserved {reserved} + {count} to create > "
-                                         f"limit {limit}"))
+                required = used + reserved + count
+                if auto_quota:
+                    out.append(Issue("WARN", f"dest quota {res} of project {pid}: raise {limit} -> {required} "
+                                             f"(--auto-quota; used {used} + reserved {reserved} + {count} to create)"))
+                else:
+                    out.append(Issue("ERROR", f"dest quota {res} of project {pid}: used {used} + reserved {reserved} + {count} to create > "
+                                             f"limit {limit}; use --auto-quota to raise it"))
     return out

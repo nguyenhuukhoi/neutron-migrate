@@ -42,11 +42,17 @@ def created_calls(h, name):
     return [c for c in h.dst.calls if c[0] == name]
 
 
+def dest_meta(h, network, subnet, ip):
+    meta = next(p for p in h.dst.ports_.values() if p.network_id == network.id)
+    meta.fixed_ips.append({"subnet_id": subnet.id, "ip_address": ip})
+
+
 # --------------------------------------------------------------------------- match (S2, S10)
 def test_match_skip_when_vlan_and_cidrs_equal(h, capsys):
     src_net(h)
     d = h.dst.add_network("other-name", segid=100)
-    h.dst.add_subnet(d, "10.100.0.0/24", pools=[{"start": "10.100.0.4", "end": "10.100.0.4"}])
+    ds = h.dst.add_subnet(d, "10.100.0.0/24", pools=[{"start": "10.100.0.4", "end": "10.100.0.4"}])
+    dest_meta(h, d, ds, "10.100.0.4")
     assert h.sync("--network", "vlan100-net", "-y") == 0
     out = capsys.readouterr().out
     assert "skip (match)" in out and "Nothing to create" in out
@@ -62,6 +68,16 @@ def test_match_error_vlan_same_cidr_differs(h, capsys):
     assert h.sync("--network", "vlan100-net", "--dry-run") == 3
     out = capsys.readouterr().out
     assert f"vlan 100 exists on dest as vlan100-dst ({d.id}) with CIDRs [10.200.0.0/24]; source has [10.100.0.0/24]" in out
+
+
+def test_match_refuses_network_in_wrong_dest_project(h, capsys):
+    src_net(h)
+    h.dst.add_project("other-project", "other")
+    d = h.dst.add_network("vlan100-net", segid=100, project_id="other-project")
+    ds = h.dst.add_subnet(d, "10.100.0.0/24", pools=[{"start": "10.100.0.4", "end": "10.100.0.4"}])
+    dest_meta(h, d, ds, "10.100.0.4")
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    assert "expected mapped project p-admin" in capsys.readouterr().out
 
 
 def test_match_error_cidr_same_vlan_differs(h, capsys):
@@ -80,7 +96,8 @@ def test_match_error_cidr_same_vlan_differs(h, capsys):
 def test_match_flat_key(h, capsys):
     src_net(h, name="flat-net", network_type="flat", segid=None)
     d = h.dst.add_network("flat-dst", network_type="flat", segid=None)
-    h.dst.add_subnet(d, "10.100.0.0/24", pools=[{"start": "10.100.0.4", "end": "10.100.0.4"}])
+    ds = h.dst.add_subnet(d, "10.100.0.0/24", pools=[{"start": "10.100.0.4", "end": "10.100.0.4"}])
+    dest_meta(h, d, ds, "10.100.0.4")
     assert h.sync("--network", "flat-net", "--dry-run") == 0
     out = capsys.readouterr().out
     assert "skip (match)" in out and " flat " in out
@@ -110,11 +127,11 @@ def test_match_reports_existing_metadata_ip_and_pool_warns(h, capsys):
     ds = h.dst.add_subnet(d, "10.100.0.0/24")  # wide pool .2-.254
     meta = next(p for p in h.dst.ports_.values() if p.network_id == d.id)
     meta.fixed_ips.append({"subnet_id": ds.id, "ip_address": "10.100.0.2"})
-    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
     out = capsys.readouterr().out
     assert "10.100.0.2 (existing)" in out
     assert "[10.100.0.2-10.100.0.254]" in out
-    assert "metadata IP 10.100.0.2, pool [10.100.0.2-10.100.0.254] (rule wants 10.100.0.4, pool [10.100.0.4]); not changed" in out
+    assert "metadata IP 10.100.0.2, pool [10.100.0.2-10.100.0.254] (rule wants 10.100.0.4, pool [10.100.0.4]); unsafe" in out
     assert not created_calls(h, "create_subnet")
 
 
@@ -275,13 +292,13 @@ def test_attrs_subnet_copied_fields_gateway_null_sent(h):
     assert sdk_subnet.Subnet.new(gateway_ip=None)._body.dirty == {"gateway_ip": None}
 
 
-def test_subnet_pool_is_single_metadata_ip_even_when_dhcp_disabled(h):
+def test_subnet_pool_is_empty_when_dhcp_disabled(h):
     net, sub = src_net(h)
     h.src.subnets_[sub.id].enable_dhcp = False
     assert h.sync("--network", "vlan100-net", "-y") == 0
     d = dst_networks(h)[0]
     ds = next(s for s in h.dst.subnets_.values() if s.network_id == d.id)
-    assert ds.allocation_pools == [{"start": "10.100.0.4", "end": "10.100.0.4"}] and ds.enable_dhcp is False
+    assert ds.allocation_pools == [] and ds.enable_dhcp is False
     meta = next(p for p in h.dst.ports_.values() if p.network_id == d.id)
     assert meta.fixed_ips == []
     assert h.journal("net-sync")["networks"][0]["apply"]["step"] == "done"
@@ -539,10 +556,12 @@ def test_resume_adopts_by_name_when_no_tag_and_empty(h, capsys):
     d = dst_networks(h)[0]
     assert marker(net.id) not in d.tags
     capsys.readouterr()
-    assert h.sync("--network", "vlan100-net", "-y") == 0
+    assert h.sync("--network", "vlan100-net", "-y") == 3
     out = capsys.readouterr().out
-    assert "WARN adopting untagged dest network" in out
-    assert len(dst_networks(h)) == 1 and marker(net.id) in h.dst.networks_[d.id].tags
+    assert "only if you verified this exact network" in out
+    assert len(dst_networks(h)) == 1 and marker(net.id) not in h.dst.networks_[d.id].tags
+    h.dst.networks_[d.id].tags = [marker(net.id)]
+    assert h.sync("--network", "vlan100-net", "-y") == 0
 
 
 def test_resume_adopts_subnet_by_cidr_checks_pool(h, capsys):
@@ -669,7 +688,8 @@ def test_rollback_skips_preexisting(h, capsys):
     src_net(h)
     src_net(h, name="v101", cidr="10.101.0.0/24", segid=101)
     pre = h.dst.add_network("pre", segid=101)
-    h.dst.add_subnet(pre, "10.101.0.0/24")
+    ds = h.dst.add_subnet(pre, "10.101.0.0/24", pools=[{"start": "10.101.0.4", "end": "10.101.0.4"}])
+    dest_meta(h, pre, ds, "10.101.0.4")
     assert h.sync("--network", "vlan100-net", "--network", "v101", "-y") == 0
     capsys.readouterr()
     assert h.sync("--rollback", h.journals("net-sync")[0], "-y") == 0

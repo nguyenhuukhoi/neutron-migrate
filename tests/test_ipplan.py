@@ -125,6 +125,14 @@ def test_pick_idempotent_self_ip():
     assert ip(ipplan.pick(o, self_ip=ipplan.ip_int("10.0.0.252"))) == "10.0.0.252"
 
 
+def test_pick_does_not_keep_excluded_or_claimed_self_ip():
+    own = port("d", ["10.0.0.254"], owner="network:dhcp")
+    excluded = occ_for([own], exclude=ipplan.parse_exclude(["10.0.0.254"]))
+    assert ip(ipplan.pick(excluded, self_ip=ipplan.ip_int("10.0.0.254"), self_port_id="d")) == "10.0.0.253"
+    claimed = occ_for([own, port("vm", [], aap=["10.0.0.254/32"])])
+    assert ip(ipplan.pick(claimed, self_ip=ipplan.ip_int("10.0.0.254"), self_port_id="d")) == "10.0.0.253"
+
+
 def test_walkdown_runs_not_addresses():
     n = ipaddress.ip_network("10.0.0.0/8")
     o = ipplan.Occupied(net=n)

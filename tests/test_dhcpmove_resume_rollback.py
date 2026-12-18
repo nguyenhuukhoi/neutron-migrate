@@ -119,6 +119,14 @@ def test_resume_selection_includes_cloud_identity(h, capsys):
     assert "RESUMING" not in capsys.readouterr().out
 
 
+def test_rollback_refuses_address_pair_claiming_old_ip(h, capsys):
+    t = two_agent_network(h)
+    assert h.dhcp("--network", "net-a", "-y") == 0
+    h.src.add_port(t["net"], [], aap=["10.0.0.2/32"])
+    assert h.dhcp("--rollback", h.journals()[0], "--dry-run") == 3
+    assert "rollback target 10.0.0.2 is now claimed by port" in capsys.readouterr().out
+
+
 def test_rollback_reverse_order_and_cycles_agent(h, capsys):
     t = two_agent_network(h)
     assert h.dhcp("--network", "net-a", "-y") == 0

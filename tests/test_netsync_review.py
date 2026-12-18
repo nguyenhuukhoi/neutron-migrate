@@ -62,9 +62,9 @@ def test_resume_adopt_by_name_tolerates_clock_skew(h, capsys):
     created = parse_iso(h.journal("net-sync")["created_at"])
     h.dst.networks_[d.id].created_at = iso(created - 100)  # dest clock 100 s behind
     capsys.readouterr()
-    assert h.sync("--network", "vlan100-net", "-y") == 0
-    assert "WARN adopting untagged dest network" in capsys.readouterr().out
-    assert len(dst_networks(h)) == 1 and marker(net.id) in h.dst.networks_[d.id].tags
+    assert h.sync("--network", "vlan100-net", "-y") == 3
+    assert "only if you verified this exact network" in capsys.readouterr().out
+    assert len(dst_networks(h)) == 1 and marker(net.id) not in h.dst.networks_[d.id].tags
 
 
 def test_resume_adopt_by_name_refused_prints_tag_hint(h, capsys):
@@ -74,7 +74,7 @@ def test_resume_adopt_by_name_refused_prints_tag_hint(h, capsys):
     capsys.readouterr()
     assert h.sync("--network", "vlan100-net", "-y") == 3
     out = capsys.readouterr().out
-    assert f"openstack network set --tag netsync:src={net.id} {d.id} and rerun; otherwise delete it" in out
+    assert f"openstack network set --tag netsync:src={net.id} {d.id} and rerun" in out
     h.dst.networks_[d.id].tags = [marker(net.id)]  # operator follows the hint
     assert h.sync("--network", "vlan100-net", "-y") == 0
     assert len(dst_networks(h)) == 1
@@ -165,7 +165,7 @@ def test_create_network_409_vlan_in_use_then_rerun(h, capsys):
     assert h.journal("net-sync")["networks"][0]["apply"]["step"] == "network_creating"
     # rerun: the foreign network is not adopted (no tag, other name) -> ERROR with the hint
     assert h.sync("--network", "vlan100-net", "-y") == 3
-    assert "otherwise delete it" in capsys.readouterr().out
+    assert "resolve the VLAN conflict" in capsys.readouterr().out
     foreign = dst_networks(h)[0]
     h.dst.delete_network(foreign.id)
     assert h.sync("--network", "vlan100-net", "-y") == 0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import ipaddress
 
 from openstack import exceptions
 
@@ -340,9 +341,11 @@ def run_rollback(args, rt) -> int:
                 issues.append(Issue("ERROR", problem, network=nl, port=e["port_id"]))
             for f in verify.all_ips(e["before"]):
                 users = [p for p in ports if p.id != e["port_id"]
-                         and any(g["ip_address"] == f for g in p.fixed_ips)]
+                         and (any(g["ip_address"] == f for g in p.fixed_ips) or
+                              any(ipaddress.ip_address(f) in ipaddress.ip_network(pair["ip_address"], strict=False)
+                                  for pair in (p.allowed_address_pairs or [])))]
                 for u in users:
-                    issues.append(Issue("ERROR", f"rollback target {f} is now used by port "
+                    issues.append(Issue("ERROR", f"rollback target {f} is now claimed by port "
                                                  f"{label(u.name, u.id)} ({u.device_owner})", network=nl,
                                         port=e["port_id"]))
     display.print_issues(issues)

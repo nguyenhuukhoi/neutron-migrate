@@ -92,12 +92,14 @@ def exclude_text(values: Iterable[str] | None) -> list[str]:
 class Occupied:
     net: object
     points: dict[int, dict] = field(default_factory=dict)
+    claims: dict[int, list[dict]] = field(default_factory=dict)
     ranges: list[tuple[int, int, dict]] = field(default_factory=list)
     # allowed_address_pairs whose CIDR contains the whole subnet (e.g. 0.0.0.0/0): preflight ERROR
     covering: list[dict] = field(default_factory=list)
 
     def add(self, ip: int, rec: dict) -> None:
         self.points.setdefault(ip, rec)
+        self.claims.setdefault(ip, []).append(rec)
 
     def add_range(self, lo: int, hi: int, rec: dict) -> None:
         self.ranges.append((lo, hi, rec))
@@ -113,6 +115,13 @@ class Occupied:
 
     def __contains__(self, ip: int) -> bool:
         return self.record_for(ip) is not None
+
+    def self_eligible(self, ip: int, port_id: str) -> bool:
+        """The current address may be kept only when this port is its sole claimant."""
+        claims = self.claims.get(ip, [])
+        if not claims or any(r.get("kind") != "port" or r.get("port_id") != port_id for r in claims):
+            return False
+        return not any(lo <= ip <= hi for lo, hi, _ in self.ranges)
 
 
 def _port_rec(kind: str, port, cloud: str | None, **extra) -> dict:
@@ -259,7 +268,7 @@ class WalkStats:
 
 
 def pick(occ: Occupied, self_ip: int | None = None, stats: WalkStats | None = None,
-         runs: list[tuple[int, int]] | None = None) -> int | None:
+         runs: list[tuple[int, int]] | None = None, self_port_id: str | None = None) -> int | None:
     """Walk-down: highest assignable address, idempotent for ``self_ip`` (D1, D3).
 
     ``self_ip`` (the port's own current address) is kept when every address above it is
@@ -276,12 +285,13 @@ def pick(occ: Occupied, self_ip: int | None = None, stats: WalkStats | None = No
     while c >= bottom:
         if stats is not None:
             stats.iterations += 1
-        if c == self_ip:
+        if c == self_ip and (self_port_id is None or occ.self_eligible(c, self_port_id)):
             return c
         run = _run_containing(runs, starts, c)
         if run is None:
             return c
-        if self_ip is not None and run[0] <= self_ip <= c:
+        if self_ip is not None and run[0] <= self_ip <= c and (
+                self_port_id is None or occ.self_eligible(self_ip, self_port_id)):
             return self_ip
         c = run[0] - 1
     return None

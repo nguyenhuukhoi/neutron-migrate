@@ -20,13 +20,14 @@ from neutron_migrate.errors import (
 from neutron_migrate.netsync import mapping as mapping_mod
 from neutron_migrate.netsync import match as match_mod
 from neutron_migrate.netsync import planner
+from neutron_migrate.netsync import quota as quota_mod
 from neutron_migrate.netsync.engine import SyncEngine, manual_checks
 from neutron_migrate.rc import normalize_auth_url
 
 TOOL = "net-sync"
 PROG = "neutron-migrate"
 IDENTITY_KEYS = ("src_auth_url", "src_cred_project_id", "dst_auth_url", "dst_cred_project_id", "exclude",
-                 "metadata_skip_first", "dst_physnet", "project_map_sha256", "include_ipv6")
+                 "metadata_skip_first", "dst_physnet", "project_map_sha256", "include_ipv6", "auto_quota")
 ROLLBACK_ALLOWED_OWNERS = ("network:distributed", "network:dhcp")
 
 PLAN_HEADERS = ("SRC PROJECT -> DST PROJECT", "NETWORK", "VLAN", "MTU", "ACTION", "SUBNET", "CIDR", "DHCP",
@@ -69,7 +70,8 @@ def plan_rows(entries: list[dict]) -> list[list[str]]:
                 dpool = f"[{planner.pools_text(se.get('dst_pools'))}]" if se.get('dst_pools') else "[]"
             else:
                 meta = se["metadata_ip"] or "-"
-                dpool = f"[{se['metadata_ip']}]" if se["metadata_ip"] else "[] (explicit IP / autoconf)"
+                dpool = (f"[{se['metadata_ip']}]" if se["metadata_ip"] and se["enable_dhcp"]
+                         else "[] (explicit IP / autoconf)")
             rows.append([proj, label(s["name"], s["id"]), vlan, str(s["mtu"] or "-"), action,
                          label(se["name"], se["src_id"]), se["cidr"], "yes" if se["enable_dhcp"] else "no",
                          planner.pools_text(se["pools_src"]), dpool, meta, se["why_not_first"] or "-"])
@@ -138,6 +140,7 @@ def _run(args, rt, argv: list[str]) -> int:
         "exclude": ipplan.exclude_text(args.exclude),
         "dst_physnet": args.dst_physnet,
         "include_ipv6": True if args.include_ipv6 else None,
+        "auto_quota": True if args.auto_quota else None,
     }
 
     lock = jmod.Lock(args.journal_dir)
@@ -163,7 +166,8 @@ def _run(args, rt, argv: list[str]) -> int:
                                            networks=[n for n in sel.networks if n.id in jnets])
         entries, plan_issues, extra = planner.plan(
             src_ops, dst_ops, plan_sel, dst_physnet=args.dst_physnet, skip_first=args.metadata_skip_first,
-            exclude=exclude, project_map=project_map, journal=resumable, include_ipv6=args.include_ipv6)
+            exclude=exclude, project_map=project_map, journal=resumable, include_ipv6=args.include_ipv6,
+            auto_quota=args.auto_quota)
         issues.extend(plan_issues)
         if resumable is not None:
             entries = _merge_resume(resumable, entries)
@@ -188,6 +192,7 @@ def _run(args, rt, argv: list[str]) -> int:
                 "selection": key,
                 "project_map_resolved": {e["src"]["project_id"]: e["dst"]["project_id"] for e in entries},
                 "networks": entries,
+                "quota_changes": {},
             }, clock=rt.time)
         else:
             j = resumable
@@ -196,11 +201,37 @@ def _run(args, rt, argv: list[str]) -> int:
             j.save()
         out()
         out(f"journal: {j.path}")
+        if args.auto_quota:
+            try:
+                quota_mod.raise_needed(dst_ops, j)
+            except quota_mod.QuotaError as exc:
+                pending = quota_mod.restore(dst_ops, j)
+                created = any(n.get("dst", {}).get("id") for n in j.data["networks"])
+                j.status = "rollback_incomplete" if pending and not created else ("apply_incomplete" if created else "aborted")
+                j.save()
+                for message in pending:
+                    out(f"  WARN quota restore pending: {message}")
+                raise PreflightFailed(f"{exc}; no network was created; journal {j.path}") from None
         engine = SyncEngine(src_ops, dst_ops, rt, j, dst_physnet=args.dst_physnet,
                             skip_first=args.metadata_skip_first, exclude=exclude,
                             continue_cmd=command_line(PROG, argv), rollback_cmd=_rollback_cmd(args, j.path))
-        if not engine.run(j.data["networks"]):
+        try:
+            ok = engine.run(j.data["networks"])
+        except Exception:
+            j.status = "apply_incomplete"
+            j.save()
+            for message in quota_mod.restore(dst_ops, j):
+                out(f"  WARN quota restore pending: {message}")
+            raise
+        if not ok:
+            pending = quota_mod.restore(dst_ops, j)
+            for message in pending:
+                out(f"  WARN quota restore pending: {message}")
             if engine.aborted:
+                if pending:
+                    j.status = "rollback_incomplete"
+                    j.save()
+                    raise RollbackIncomplete(f"quota restore incomplete; rerun rollback with journal {j.path}")
                 raise PreflightFailed("dest rejected the create before anything was created; nothing changed")
             raise ApplyIncomplete(f"apply incomplete; journal {j.path}")
         j.status = "applied"
@@ -303,6 +334,13 @@ def run_rollback(args, rt) -> int:
                 j.save()
             except exceptions.SDKException as exc:
                 _rb_stop(j, n, idx, total, err_text(exc), args, path, refused=False)
+        pending = quota_mod.restore(dst_ops, j)
+        if pending:
+            j.status = "rollback_incomplete"
+            j.save()
+            for message in pending:
+                out(f"  WARN quota restore pending: {message}")
+            raise RollbackIncomplete(f"resources deleted but quota restore incomplete; journal {path}")
         j.status = "rolled_back"
         j.save()
         out()

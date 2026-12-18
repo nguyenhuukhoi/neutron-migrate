@@ -324,3 +324,7 @@ class NeutronOps:
     def quota_details(self, project_id: str) -> dict[str, dict]:
         q = self.conn.network.get_quota(project_id, details=True)
         return {"network": dict(q.networks or {}), "subnet": dict(q.subnets or {}), "port": dict(q.ports or {})}
+
+    def update_quota(self, project_id: str, limits: dict[str, int]) -> None:
+        attrs = {f"{resource}s": value for resource, value in limits.items()}
+        self.conn.network.update_quota(project_id, **attrs)

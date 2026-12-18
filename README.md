@@ -208,6 +208,13 @@ dest quota network of project <dest-project-id>: used 1 + reserved 1 + 1 to crea
 ```
 
 Insufficient quota blocks both dry-run and apply with exit 3, before any resources are created.
+With `--auto-quota`, dry-run shows the increases needed and apply raises the destination
+project's network, subnet, and port limits before creating resources. The original limits
+and requested values are recorded in the journal. Successful sync keeps the raised limits.
+If apply fails, the tool restores limits when current usage fits the old limits; an explicit
+`--rollback` retries restoration after deleting the resources created by this journal.
+The tool refuses to overwrite quota values changed outside the journal. Review any
+`quota restore pending` message and rerun rollback after resolving the reported condition.
 Failure to read quota, a missing/invalid limit, or invalid usage details also blocks the run.
 Negative limits are treated as unlimited; an omitted `reserved` field is treated as zero.
 Exactly enough capacity is accepted. Increase the destination project's quota or free capacity before
@@ -218,6 +225,7 @@ operation consumes quota after planning.
 |---|---|---|
 | `--dry-run` / `-y` | required (one) | |
 | `--include-ipv6` | off | also sync IPv6 subnets/modes with empty allocation pools |
+| `--auto-quota` | off | raise destination project network, subnet, and port quotas as needed |
 | `--src-rc FILE` | `OS_*` from env | |
 | `--dst-rc FILE` | **required** | must not point to the same `OS_AUTH_URL` as the source |
 | `--project`, `--network` | at least one | source selection |
@@ -230,10 +238,14 @@ operation consumes quota after planning.
 After apply the tool prints the manual OVN checks, e.g.
 `docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=<dest subnet>`.
 
-Because the dest pool is a single address already used by the metadata port, dest IPAM has nothing left to
+For DHCP-enabled IPv4 subnets, the dest pool is a single address already used by the metadata port, so dest IPAM has nothing left to
 hand out: a VM or port created on the dest network **must** get an explicit fixed IP
 (`openstack server create --nic net-id=<net>,v4-fixed-ip=<ip>` or a pre-created port), otherwise Neutron
-answers `No more IP addresses available` / Nova `NoMoreFixedIps`. The OVN metadata port is a `localport`:
+answers `No more IP addresses available` / Nova `NoMoreFixedIps`.
+For DHCP-disabled IPv4 subnets, net-sync clears the bootstrap allocation pool after creation; those
+subnets also require explicit fixed IPs.
+
+The OVN metadata port is a `localport`:
 it never answers ARP on the wire, so check it with `ip netns exec ovnmeta-<net> ip -br addr` on a dest
 compute, not with `arping` from a source VM.
 
@@ -324,14 +336,14 @@ neutron-migrate net-sync --dst-rc /root/dst-openrc.sh --rollback ./journals/net-
 ```
 
   dhcp-move rollback puts the old addresses back and cycles each agent again (the preview shows the live
-  current IP; it refuses if an old address is now used by another port). An entry whose apply PUT never
+  current IP; it refuses if an old address is now claimed by another port's fixed IP or allowed address pair). An entry whose apply PUT never
   reached Neutron is marked restored without an agent cycle. net-sync rollback deletes only
   networks/subnets carrying its `netsync:src=` tag, subnets first; it is refused (exit 3, journal unchanged)
   while a network has ports other than `network:distributed`/`network:dhcp`, and becomes
-  `rollback_incomplete` (exit 5) only after a partial delete. Pre-existing (matched) networks are skipped.
-  When resuming net-sync, an untagged dest network created by the interrupted run is adopted if its name
-  matches, it has no subnets and it was created at most 120 s before the journal; otherwise the error says
-  to tag it (`openstack network set --tag netsync:src=<source id> <net>`) or delete it.
+  `rollback_incomplete` (exit 5) after a partial delete or while a quota restore is pending. Pre-existing
+  (matched) networks are skipped. When resuming net-sync, an untagged destination network is never
+  adopted automatically. Verify its exact ID and ownership before manually adding
+  `netsync:src=<source id>`; then rerun the command. Leave unrelated VLAN conflicts unchanged.
   A relative journal name is also looked up in `--journal-dir`. Only schema-2 journals are accepted.
 
 ## Exit codes

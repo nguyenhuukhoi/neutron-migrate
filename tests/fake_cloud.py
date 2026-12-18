@@ -503,6 +503,12 @@ class FakeCloud:
         return {"network": {"limit": 100, "used": used_n}, "subnet": {"limit": 100, "used": used_s},
                 "port": {"limit": 500, "used": used_p}}
 
+    def update_quota(self, project_id: str, limits: dict[str, int]) -> None:
+        self.calls.append(("update_quota", project_id, copy.deepcopy(limits)))
+        q = self.quotas.setdefault(project_id, self.quota_details(project_id))
+        for resource, limit in limits.items():
+            q[resource]["limit"] = limit
+
 
 def ovn_controller(cloud: FakeCloud, host: str = "ovn1") -> Agent:
     cloud.new_agent(host, agent_type="OVN Metadata agent")

@@ -13,19 +13,18 @@ import ipaddress
 from dataclasses import dataclass, field
 
 from neutron_migrate.display import Issue, label
-from neutron_migrate.journal import parse_iso
 from neutron_migrate.neutron_ops import Network
 
 SUPPORTED_TYPES = ("vlan", "flat")
 TAG_PREFIX = "netsync:src="
-# an untagged dest network created up to this long before the journal still counts as ours
-# (resume adopt-by-name; tolerates clock skew between the tool host and the dest API)
+# Rollback limits its search for a network created just before a crash.
 ADOPT_SKEW_SECONDS = 120
 
 
 def adopt_hint(src_network_id: str, dst_network_id: str) -> str:
-    return (f"if it is the network created by the interrupted run: openstack network set --tag "
-            f"{marker(src_network_id)} {dst_network_id} and rerun; otherwise delete it")
+    return (f"only if you verified this exact network belongs to the interrupted run: "
+            f"openstack network set --tag {marker(src_network_id)} {dst_network_id} and rerun; "
+            "otherwise leave it unchanged and resolve the VLAN conflict")
 
 
 def marker(src_network_id: str) -> str:
@@ -90,24 +89,19 @@ def dest_candidates(dst_ops, net: Network, dst_physnet: str) -> list[Network]:
     return dst_ops.networks(**q)
 
 
-def owned_by_journal(d: Network, net: Network, journal_entry: dict | None, journal_created_ts: float | None,
-                     n_subnets: int) -> bool:
+def owned_by_journal(d: Network, net: Network, journal_entry: dict | None) -> bool:
     if journal_entry is None:
         return False
     if journal_entry.get("dst", {}).get("id") == d.id:
         return True
     if marker(net.id) in (d.tags or []):
         return True
-    if journal_entry.get("apply", {}).get("step") == "network_creating" and d.name == net.name and n_subnets == 0:
-        created = parse_iso(d.created_at)
-        return (created is not None and journal_created_ts is not None
-                and created >= journal_created_ts - ADOPT_SKEW_SECONDS)
     return False
 
 
 def match(dst_ops, net: Network, src_cidrs: list[str], dst_physnet: str,
           journal_entry: dict | None = None, journal_created_ts: float | None = None,
-          include_ipv6: bool = False) -> MatchResult:
+          include_ipv6: bool = False, expected_project_id: str | None = None) -> MatchResult:
     nl = label(net.name, net.id)
     want = sorted(norm_cidr(c) for c in src_cidrs)
     res = MatchResult(action="create")
@@ -117,7 +111,7 @@ def match(dst_ops, net: Network, src_cidrs: list[str], dst_physnet: str,
         subs = [s for s in dst_ops.subnets_of(d.id)]
         have = sorted(norm_cidr(s.cidr) for s in subs if s.ip_version == 4 or include_ipv6)
         res.dst, res.dst_subnets = d, subs
-        if owned_by_journal(d, net, journal_entry, journal_created_ts, len(subs)):
+        if owned_by_journal(d, net, journal_entry):
             res.action = "resume"
         elif have == want:
             res.action = "skip"
@@ -132,6 +126,10 @@ def match(dst_ops, net: Network, src_cidrs: list[str], dst_physnet: str,
             res.issues.append(Issue("ERROR", f"vlan {vlan_text(net)} exists on dest as {label(d.name, d.id)} ({d.id}) "
                                              f"with CIDRs [{', '.join(have)}]; source has [{', '.join(want)}]{hint}",
                                     network=nl))
+        if expected_project_id and d.project_id != expected_project_id:
+            res.action = "error"
+            res.issues.append(Issue("ERROR", f"dest network {d.id} belongs to project {d.project_id}, "
+                                    f"expected mapped project {expected_project_id}", network=nl))
     for cidr in want:
         for s in dst_ops.subnets(cidr=cidr):
             if res.dst is not None and s.network_id == res.dst.id:

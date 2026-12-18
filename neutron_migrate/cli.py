@@ -73,6 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--project", action="append", metavar="NAME|ID", default=[])
     n.add_argument("--network", action="append", metavar="NAME|ID", default=[])
     n.add_argument("--project-map", metavar="FILE.yaml", help="YAML mapping 'source project: dest project'")
+    n.add_argument("--auto-quota", action="store_true",
+                   help="raise dest network/subnet/port quotas when needed; keep increases on success")
     n.add_argument("--dst-physnet", default="physnet1", metavar="NAME")
     n.add_argument("--metadata-skip-first", type=_nonneg_int, default=3, metavar="N",
                    help="metadata IP search starts at network + 1 + N")

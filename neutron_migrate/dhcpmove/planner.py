@@ -75,7 +75,7 @@ def plan_port(port, inv: NetInventory, subnets: dict, occ: dict, issues: list[Is
             continue
         o = occ[sid]
         self_ip = ipplan.ip_int(f["ip_address"])
-        target = ipplan.pick(o, self_ip=self_ip)
+        target = ipplan.pick(o, self_ip=self_ip, self_port_id=port.id)
         last = ipplan.last_occupant(o)
         if last:
             occupant[sid] = last
