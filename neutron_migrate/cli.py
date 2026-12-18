@@ -37,6 +37,21 @@ def _mode(p: argparse.ArgumentParser) -> None:
     g.add_argument("-y", "--yes", dest="yes", action="store_true", help="apply (or roll back) for real")
 
 
+def _dhcp_move_options(p) -> None:
+    """DHCP relocation timing options, shared by dhcp-move and net-sync (net-sync relocates first)."""
+    p.add_argument("--pause", type=_positive, default=5.0, metavar="SECONDS", help="pause between ports")
+    p.add_argument("--agent-timeout", type=_positive, default=120.0, metavar="SECONDS",
+                   help="max wait for the agent to re-adopt the port after add (P4)")
+    p.add_argument("--down-timeout", type=_positive, default=15.0, metavar="SECONDS",
+                   help="max wait for the port to go DOWN after remove (P2); on timeout WARN and continue")
+    p.add_argument("--heartbeat-max-age", type=_positive, default=75.0, metavar="SECONDS",
+                   help="preflight: max age of a DHCP agent heartbeat")
+    p.add_argument("--verify-cmd", metavar="TEMPLATE",
+                   help="data-plane check run after API verify; placeholders {host} {network_id} {port_id} "
+                        "{ip} {ips}")
+    p.add_argument("--verify-timeout", type=_positive, default=30.0, metavar="SECONDS")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="neutron-migrate", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -52,20 +67,10 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--exclude", action="append", metavar="IP|CIDR|A-B", default=[],
                    help="never use these addresses (repeatable)")
     d.add_argument("--journal-dir", default="./journals", metavar="DIR")
-    d.add_argument("--pause", type=_positive, default=5.0, metavar="SECONDS", help="pause between ports")
-    d.add_argument("--agent-timeout", type=_positive, default=120.0, metavar="SECONDS",
-                   help="max wait for the agent to re-adopt the port after add (P4)")
-    d.add_argument("--down-timeout", type=_positive, default=15.0, metavar="SECONDS",
-                   help="max wait for the port to go DOWN after remove (P2); on timeout WARN and continue")
-    d.add_argument("--heartbeat-max-age", type=_positive, default=75.0, metavar="SECONDS",
-                   help="preflight: max age of a DHCP agent heartbeat")
-    d.add_argument("--verify-cmd", metavar="TEMPLATE",
-                   help="data-plane check run after API verify; placeholders {host} {network_id} {port_id} "
-                        "{ip} {ips}")
-    d.add_argument("--verify-timeout", type=_positive, default=30.0, metavar="SECONDS")
+    _dhcp_move_options(d)
     d.add_argument("--rollback", metavar="JOURNAL", help="roll back the transaction of this journal")
 
-    n = sub.add_parser("net-sync", help="create source provider networks/IPv4 subnets on the dest ML2/OVN cloud")
+    n = sub.add_parser("net-sync", help="relocate source DHCP ports, then create the source VLAN networks/subnets on the dest ML2/OVN cloud")
     _mode(n)
     n.add_argument("--include-ipv6", action="store_true", help="also sync IPv6 subnets and modes, with empty IPv6 allocation pools")
     n.add_argument("--src-rc", metavar="FILE", help="rc file of the source cloud (default: OS_* from environment)")
@@ -80,6 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="metadata IP search starts at network + 1 + N")
     n.add_argument("--exclude", action="append", metavar="IP|CIDR|A-B", default=[])
     n.add_argument("--journal-dir", default="./journals", metavar="DIR")
+    _dhcp_move_options(n)
     n.add_argument("--rollback", metavar="JOURNAL")
     return parser
 

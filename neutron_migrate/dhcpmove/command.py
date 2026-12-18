@@ -155,9 +155,15 @@ def _run(args, rt, argv: list[str]) -> int:
         lock.acquire()
     try:
         resumable, conflicts = jmod.find_resumable(args.journal_dir, TOOL, key, IDENTITY_KEYS)
+        if resumable is not None and resumable.data.get("owner"):  # a net-sync child: net-sync resumes it
+            conflicts = [resumable] + conflicts
+            resumable = None
         if conflicts:  # F15
             issues = sel.issues + [Issue("ERROR", f"incomplete journal touches the same network(s): {j.path} "
-                                                  f"({j.status}); rerun its exact command or roll it back")
+                                                  f"({j.status}); "
+                                                  + (f"rerun the net-sync command of {j.data['owner']}"
+                                                     if j.data.get("owner") else "rerun its exact command")
+                                                  + " or roll it back")
                                    for j in conflicts]
             display.print_issues(issues)
             raise PreflightFailed("another transaction is incomplete; nothing changed")

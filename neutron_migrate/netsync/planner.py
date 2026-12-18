@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 
-from neutron_migrate import ipplan
 from neutron_migrate import journal as jmod
 from neutron_migrate.display import Issue, label, name_and_id
 from neutron_migrate.netsync import attrs as attrs_mod
@@ -12,8 +12,6 @@ from neutron_migrate.netsync import mapping as mapping_mod
 from neutron_migrate.netsync import match as match_mod
 from neutron_migrate.netsync import metadata_ip
 from neutron_migrate.netsync.metadata_ip import DISTRIBUTED_OWNER
-
-STEP1_SLACK = 8  # P7: a relocated DHCP port sits within last_usable - 8
 
 
 def pools_text(pools) -> str:
@@ -55,23 +53,22 @@ def extension_issues(exts: set[str], need_vlan_transparent: bool) -> list[Issue]
     return out
 
 
-def step1_issue(net, sub, ports) -> Issue | None:
-    """P7: source DHCP-agent ports not yet relocated by dhcp-move."""
-    n = ipaddress.ip_network(sub.cidr, strict=False)
-    last = ipplan.last_usable(n)
-    if last is None:
-        return None
-    low = []
-    for p in ports:
-        if p.device_owner != "network:dhcp":
+def pool_size(pools) -> int:
+    total = 0
+    for p in pools or []:
+        try:
+            total += int(ipaddress.ip_address(p["end"])) - int(ipaddress.ip_address(p["start"])) + 1
+        except (KeyError, ValueError):
             continue
-        for f in p.fixed_ips:
-            if f.get("subnet_id") == sub.id and ipplan.ip_int(f["ip_address"]) < last - STEP1_SLACK:
-                low.append(f["ip_address"])
-    if not low:
-        return None
-    return Issue("WARN", f"source DHCP ports not relocated (run dhcp-move first): {', '.join(sorted(low))}",
-                 network=label(net.name, net.id), subnet=label(sub.name, sub.id))
+    return total
+
+
+def predicted_ports(ports, dhcp_entries: list[dict]):
+    """Source ports with each DHCP port that will be relocated holding its target fixed IPs."""
+    after = {e["port_id"]: e["after"] for e in dhcp_entries or [] if e["apply"]["step"] != "skipped"}
+    if not after:
+        return ports
+    return [dataclasses.replace(p, fixed_ips=[dict(f) for f in after[p.id]]) if p.id in after else p for p in ports]
 
 
 def dns_issue(net, sub) -> Issue:
@@ -104,8 +101,12 @@ def host_route_issues(net, sub, ports) -> list[Issue]:
 
 def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, project_map: dict,
          journal: jmod.Journal | None = None, include_ipv6: bool = False,
-         auto_quota: bool = False) -> tuple[list[dict], list[Issue], list[list[str]]]:
-    """Return (journal network entries, issues, extra table rows for networks not journaled)."""
+         auto_quota: bool = False, dhcp_planner=None) -> tuple[list[dict], list[Issue], list[list[str]]]:
+    """Return (journal network entries, issues, extra table rows for networks not journaled).
+
+    ``dhcp_planner(net, action)`` returns the DHCP relocation entries planned for a network that
+    will be created (DESIGN-NETSYNC-DHCPMOVE §4): the metadata IP is chosen as if those DHCP
+    ports already sat at their targets."""
     issues: list[Issue] = []
     extra_rows: list[list[str]] = []
     exts = dst_ops.extension_aliases()
@@ -133,6 +134,12 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
             extra_rows.append([f"{src_project} -> {dp.name if dp else '?'}", nl, match_mod.vlan_text(net),
                                str(net.mtu or "-"), "skip (IPv6 only)", "-", "-", "-", "-", "-", "-", "-"])
             continue
+        if match_mod.not_vlan(net):
+            issues.append(Issue("WARN", f"network type {net.network_type}: skipped (net-sync handles vlan only)",
+                                network=nl))
+            extra_rows.append([f"{src_project} -> {dp.name if dp else '?'}", nl, net.network_type,
+                               str(net.mtu or "-"), "skip (not vlan)", "-", "-", "-", "-", "-", "-", "-"])
+            continue
         src_issues = match_mod.source_issues(net, dst_physnet)
         for s in selected:
             src_issues.extend(attrs_mod.subnet_issues(s, nl))
@@ -148,15 +155,14 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
                             include_ipv6=include_ipv6, expected_project_id=dp.id if dp else None)
         issues.extend(m.issues)
         ports = src_ops.ports_of(net.id)
+        dhcp_entries = dhcp_planner(net, m.action) if dhcp_planner is not None and m.action != "skip" else []
+        predicted = predicted_ports(ports, dhcp_entries)
         for s in v4:
-            i = step1_issue(net, s, ports)
-            if i:
-                issues.append(i)
             issues.extend(host_route_issues(net, s, ports))
             if not s.dns_nameservers and m.action != "skip":
                 issues.append(dns_issue(net, s))
         dst_ports = dst_ops.ports_of(m.dst.id) if m.dst is not None else []
-        choices = metadata_ip.choose_all(ports, selected, dst_ports, exclude, skip_first, nl, issues)
+        choices = metadata_ip.choose_all(predicted, selected, dst_ports, exclude, skip_first, nl, issues)
 
         net_attrs, net_tags = attrs_mod.network_attrs(net, dp.id if dp else None, dst_physnet, exts, issues)
         entry = {
@@ -210,17 +216,17 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
                 se["dst_pools"] = list(ds.allocation_pools or [])
                 actual = [f["ip_address"] for p in meta_ports for f in p.fixed_ips if f["subnet_id"] == ds.id]
                 se["metadata_ip_actual"] = actual[0] if actual else None
-                if m.action == "skip":
+                if m.action == "skip":  # D2: pre-existing dest network, no metadata/pool check
                     se["step"] = "existing"
-                    expected_pool = single_pool(ch.ip) if s.ip_version == 4 and s.enable_dhcp else []
-                    if ((s.ip_version == 4 and s.enable_dhcp and se["metadata_ip_actual"] != ch.ip) or
-                            se["dst_pools"] != expected_pool):
-                        issues.append(Issue(
-                            "ERROR", f"existing dest subnet {ds.id}: metadata IP {se['metadata_ip_actual'] or '-'}, "
-                                    f"pool [{pools_text(se['dst_pools'])}] (rule wants {ch.ip}, pool "
-                                    f"[{pools_text(expected_pool)}]); "
-                                    "unsafe allocation pool or metadata IP; correct it before syncing",
-                            network=nl, subnet=sl))
+                    if s.ip_version == 4:
+                        issues.append(Issue("INFO", f"exists on dest: metadata {se['metadata_ip_actual'] or '-'}, "
+                                                    f"pool [{pools_text(se['dst_pools'])}]; skipped",
+                                            network=nl, subnet=sl))
+                        size = pool_size(se["dst_pools"])
+                        if size > 1:
+                            issues.append(Issue("WARN", f"existing dest pool has {size} addresses: dest may hand out "
+                                                        "an address alive on the source L2; not changed (skipped)",
+                                                network=nl, subnet=sl))
             entry["subnets"].append(se)
         if net.mtu:
             low = [d for d in physnet_nets if d.mtu and d.mtu < net.mtu and (m.dst is None or d.id != m.dst.id)

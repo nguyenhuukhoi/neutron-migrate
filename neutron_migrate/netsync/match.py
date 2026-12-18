@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from neutron_migrate.display import Issue, label
 from neutron_migrate.neutron_ops import Network
 
-SUPPORTED_TYPES = ("vlan", "flat")
+SUPPORTED_TYPES = ("vlan",)
 TAG_PREFIX = "netsync:src="
 # Rollback limits its search for a network created just before a crash.
 ADOPT_SKEW_SECONDS = 120
@@ -49,8 +49,15 @@ def vlan_text_from(entry: dict) -> str:
     return str(src.get("vlan")) if src.get("vlan") is not None else "-"
 
 
+def not_vlan(net: Network) -> bool:
+    """net-sync handles VLAN provider networks only (user decision 2026-12-18): any other visible
+    type (vxlan, geneve, gre, flat, local) is skipped with a WARN instead of stopping the run.
+    Hidden provider attributes (non-admin) are not 'not vlan': source_issues reports them."""
+    return net.network_type is not None and net.network_type not in SUPPORTED_TYPES
+
+
 def source_issues(net: Network, dst_physnet: str) -> list[Issue]:
-    """P4: type in {vlan, flat}, single segment, vlan has a segmentation id."""
+    """P4: vlan, single segment, has a segmentation id."""
     out = []
     nl = label(net.name, net.id)
     if net.network_type is None and net.physical_network is None and net.segmentation_id is None:
@@ -63,7 +70,7 @@ def source_issues(net: Network, dst_physnet: str) -> list[Issue]:
                          network=nl))
         return out
     if net.network_type not in SUPPORTED_TYPES:
-        out.append(Issue("ERROR", f"source network type {net.network_type} not supported (only vlan/flat)",
+        out.append(Issue("ERROR", f"source network type {net.network_type} not supported (only vlan)",
                          network=nl))
         return out
     if net.network_type == "vlan" and net.segmentation_id is None:

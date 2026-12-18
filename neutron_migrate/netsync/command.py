@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 
 from openstack import exceptions
@@ -21,6 +22,7 @@ from neutron_migrate.netsync import mapping as mapping_mod
 from neutron_migrate.netsync import match as match_mod
 from neutron_migrate.netsync import planner
 from neutron_migrate.netsync import quota as quota_mod
+from neutron_migrate.netsync.dhcp_phase import DhcpPhase, find_child
 from neutron_migrate.netsync.engine import SyncEngine, manual_checks
 from neutron_migrate.rc import normalize_auth_url
 
@@ -164,13 +166,16 @@ def _run(args, rt, argv: list[str]) -> int:
                                             + ", ".join(display.name_and_id(n.name, n.id) for n in later)))
             plan_sel = selection.Selection(project_ids=sel.project_ids, project_names=sel.project_names,
                                            networks=[n for n in sel.networks if n.id in jnets])
+        dhcp = DhcpPhase(src_ops, src_creds, rt, args, exclude, plan_sel, resumable)
         entries, plan_issues, extra = planner.plan(
             src_ops, dst_ops, plan_sel, dst_physnet=args.dst_physnet, skip_first=args.metadata_skip_first,
             exclude=exclude, project_map=project_map, journal=resumable, include_ipv6=args.include_ipv6,
-            auto_quota=args.auto_quota)
+            auto_quota=args.auto_quota, dhcp_planner=dhcp.plan)
+        issues.extend(dhcp.issues)
         issues.extend(plan_issues)
         if resumable is not None:
             entries = _merge_resume(resumable, entries)
+        dhcp.print_plan()
         print_plan(entries, extra, issues, "RESUME PLAN" if resumable else "PLAN")
         display.print_issues(issues, with_port=False)
         if any(i.is_error for i in issues):
@@ -193,6 +198,8 @@ def _run(args, rt, argv: list[str]) -> int:
                 "project_map_resolved": {e["src"]["project_id"]: e["dst"]["project_id"] for e in entries},
                 "networks": entries,
                 "quota_changes": {},
+                "phase": None,
+                "dhcp_move_journal": None,
             }, clock=rt.time)
         else:
             j = resumable
@@ -212,6 +219,12 @@ def _run(args, rt, argv: list[str]) -> int:
                 for message in pending:
                     out(f"  WARN quota restore pending: {message}")
                 raise PreflightFailed(f"{exc}; no network was created; journal {j.path}") from None
+        try:
+            dhcp.apply(j, continue_cmd=command_line(PROG, argv), rollback_cmd=_rollback_cmd(args, j.path))
+        except ApplyIncomplete:
+            for message in quota_mod.restore(dst_ops, j):
+                out(f"  WARN quota restore pending: {message}")
+            raise
         engine = SyncEngine(src_ops, dst_ops, rt, j, dst_physnet=args.dst_physnet,
                             skip_first=args.metadata_skip_first, exclude=exclude,
                             continue_cmd=command_line(PROG, argv), rollback_cmd=_rollback_cmd(args, j.path))
@@ -235,6 +248,7 @@ def _run(args, rt, argv: list[str]) -> int:
                 raise PreflightFailed("dest rejected the create before anything was created; nothing changed")
             raise ApplyIncomplete(f"apply incomplete; journal {j.path}")
         j.status = "applied"
+        j.data["phase"] = "done"
         j.save()
         out()
         out(f"APPLIED: journal {j.path}")
@@ -263,6 +277,26 @@ def _merge_resume(j: jmod.Journal, fresh: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------------- rollback
 def run_rollback(args, rt) -> int:
+    """Dest first (existing), then the DHCP relocation of the child journal, if any (§7)."""
+    rc = _rollback_dest(args, rt)
+    path = jmod.resolve_journal_path(args.rollback, args.journal_dir)
+    master = jmod.Journal.load(path, TOOL, clock=rt.time)
+    child = find_child(master, os.path.dirname(os.path.abspath(path)))
+    if child is None:
+        return rc
+    if master.data.get("dhcp_move_journal") != child.path:
+        master.data["dhcp_move_journal"] = child.path
+        master.save()
+    from neutron_migrate.dhcpmove import command as dcommand
+
+    out()
+    out(f"source DHCP relocation: rolling back {child.path}")
+    child_args = argparse.Namespace(**{**vars(args), "rollback": child.path, "project": [], "network": [],
+                                       "exclude": []})
+    return dcommand.run_rollback(child_args, rt)
+
+
+def _rollback_dest(args, rt) -> int:
     if args.project or args.network or args.exclude or args.project_map:
         raise UsageError("--rollback cannot be combined with --project/--network/--exclude/--project-map")
     path = jmod.resolve_journal_path(args.rollback, args.journal_dir)

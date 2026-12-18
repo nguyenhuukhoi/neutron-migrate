@@ -100,7 +100,9 @@ def test_match_flat_key(h, capsys):
     dest_meta(h, d, ds, "10.100.0.4")
     assert h.sync("--network", "flat-net", "--dry-run") == 0
     out = capsys.readouterr().out
-    assert "skip (match)" in out and " flat " in out
+    # vlan only (user decision 2026-12-18): flat is skipped with a WARN, never synced
+    assert "skip (not vlan)" in out and "network type flat: skipped (net-sync handles vlan only)" in out
+    assert not created_calls(h, "create_network")
 
 
 def test_match_refuses_geneve_vxlan_multisegment(h, capsys):
@@ -108,8 +110,9 @@ def test_match_refuses_geneve_vxlan_multisegment(h, capsys):
     for i, t in enumerate(("geneve", "vxlan")):
         net = h.src.add_network(f"ov-{t}", network_type=t, segid=50 + i)
         h.src.add_subnet(net, f"10.{60 + i}.0.0/24")
-        assert h.sync("--network", f"ov-{t}", "--dry-run") == 3
-        assert f"source network type {t} not supported" in capsys.readouterr().out
+        assert h.sync("--network", f"ov-{t}", "--dry-run") == 0  # vlan only: skipped, not an ERROR
+        out = capsys.readouterr().out
+        assert f"network type {t}: skipped (net-sync handles vlan only)" in out and "skip (not vlan)" in out
     net = h.src.add_network("multi", segid=300, segments=[{"a": 1}, {"b": 2}])
     h.src.add_subnet(net, "10.70.0.0/24")
     assert h.sync("--network", "multi", "--dry-run") == 3
@@ -127,11 +130,14 @@ def test_match_reports_existing_metadata_ip_and_pool_warns(h, capsys):
     ds = h.dst.add_subnet(d, "10.100.0.0/24")  # wide pool .2-.254
     meta = next(p for p in h.dst.ports_.values() if p.network_id == d.id)
     meta.fixed_ips.append({"subnet_id": ds.id, "ip_address": "10.100.0.2"})
-    assert h.sync("--network", "vlan100-net", "--dry-run") == 3
+    # D2: an existing dest network is skipped entirely; a wide pool is only a WARN
+    assert h.sync("--network", "vlan100-net", "--dry-run") == 0
     out = capsys.readouterr().out
     assert "10.100.0.2 (existing)" in out
     assert "[10.100.0.2-10.100.0.254]" in out
-    assert "metadata IP 10.100.0.2, pool [10.100.0.2-10.100.0.254] (rule wants 10.100.0.4, pool [10.100.0.4]); unsafe" in out
+    assert "exists on dest: metadata 10.100.0.2, pool [10.100.0.2-10.100.0.254]; skipped" in out
+    assert "existing dest pool has 253 addresses" in out
+    assert "rule wants" not in out
     assert not created_calls(h, "create_subnet")
 
 
@@ -434,12 +440,14 @@ def test_dest_cannot_autoallocate_after_metadata(h):
 
 
 # --------------------------------------------------------------------------- preflight (S5, S9, P0, P12)
-def test_preflight_step1_not_done_warns_only(h, capsys):
+def test_dhcp_not_relocated_is_planned_not_warned(h, capsys):
+    """net-sync relocates the DHCP ports itself (DESIGN-NETSYNC-DHCPMOVE D1)."""
     src_net(h, relocated=False)
     assert h.sync("--network", "vlan100-net", "--dry-run") == 0
     out = capsys.readouterr().out
-    assert "source DHCP ports not relocated (run dhcp-move first): 10.100.0.2, 10.100.0.3" in out
-    assert "10.100.0.4" in out  # metadata IP still the rule's first choice (DHCP .2/.3 avoided)
+    assert "not relocated" not in out
+    assert "DHCP-MOVE PLAN" in out and "DHCP-MOVE: 2 ports to change" in out
+    assert "10.100.0.4" in out
 
 
 def test_preflight_same_cloud_refused(h, capsys):

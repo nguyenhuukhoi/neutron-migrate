@@ -129,6 +129,33 @@ The dry-run also prints an `IMPACT` line per subnet (VM count, isolated subnet /
 
 ## net-sync (step 2, source -> dest OVN)
 
+`net-sync` runs step 1 itself: before it creates anything on dest, it relocates the DHCP-agent ports
+(IPv4) of every network it is about to create, then creates the dest networks/subnets. You do not have to
+run `dhcp-move` first. Design: [DESIGN-NETSYNC-DHCPMOVE.md](DESIGN-NETSYNC-DHCPMOVE.md).
+
+| Phase | Cloud | What |
+|---|---|---|
+| preflight | both | every check of both steps; any ERROR -> exit 3, nothing changed on either cloud |
+| dry-run | - | `DHCP-MOVE PLAN` (source ports to relocate) then `PLAN` (dest networks to create) |
+| quota | dest | `--auto-quota` raises before any source change |
+| relocate | source | each DHCP port to the top of its subnet, one port at a time (2-3 agents: `.254`, `.253`, `.252`) |
+| create | dest | network + subnets, metadata IP `X` recomputed from the live source |
+
+* Only **VLAN** networks are synced. Any other type (vxlan, geneve, flat, ...) is listed as
+  `skip (not vlan)` with a WARN and does not stop the run.
+* A network that already exists on dest (same VLAN and CIDRs) is skipped entirely: its source DHCP ports
+  are not relocated and its dest metadata IP/pool is only reported (INFO; WARN if the pool has more than
+  one address).
+* `X` is computed as if the DHCP ports were already at their targets: with DHCP ports at `.4 .5 .6`
+  today, the dry-run shows `X = .4`, because those ports will move to `.252-.254` first.
+* The DHCP timing options of `dhcp-move` (`--pause`, `--agent-timeout`, `--down-timeout`,
+  `--heartbeat-max-age`, `--verify-cmd`, `--verify-timeout`) also apply to `net-sync`.
+* The relocation is recorded in a `dhcp-move-*.json` journal owned by the `net-sync` journal. A crash at any
+  point is resumed by rerunning the same `net-sync` command. A standalone `dhcp-move` on those networks is
+  refused until the `net-sync` run finishes or is rolled back.
+* `net-sync --rollback` deletes what it created on dest, then moves the DHCP ports back (needs source
+  credentials: `--src-rc` or `OS_*`).
+
 ```bash
 neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-openrc.sh \
   --network vlan100-net --dry-run
@@ -154,7 +181,8 @@ neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-
   (otherwise WARN, verify checks only the pool), plus an `OVN Metadata agent` / `OVN Neutron agent` for the
   metadata port (otherwise WARN). A host route whose nexthop is a source DHCP/router port is a WARN.
 * Dest already has the same VLAN with the same IPv4 CIDRs -> `skip (match)` (current metadata IP and pool
-  are reported, never changed). Same VLAN with other CIDRs, or a source CIDR on another dest VLAN -> ERROR.
+  are reported, never changed or checked). Same VLAN with other CIDRs, or a source CIDR on another dest VLAN
+  -> ERROR.
 * Dest project = same name (same domain name when the source domain is not `Default`), or from
   `--project-map`:
 
