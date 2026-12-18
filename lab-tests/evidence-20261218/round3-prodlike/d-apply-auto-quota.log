@@ -1,0 +1,80 @@
+$ neutron-migrate net-sync --network nmpl-20261218-v105 --network nmpl-20261218-v106 --network nmpl-20261218-v107 --network nmpl-20261218-v108 --network dhcp-test-net --pause 10 --auto-quota -y
+net-sync  src=http://203.0.113.211:5000  dst=http://203.0.113.128:5000  dst-physnet=physnet1  mode=apply
+
+DHCP-MOVE PLAN (source, networks to create)
+PROJECT  NETWORK             SUBNET                 PORT                                  AGENT          CURRENT IP  TARGET IP     WHY NOT LAST IP
+-------  ------------------  ---------------------  ------------------------------------  -------------  ----------  ------------  ----------------------------------------------------------------------------------
+admin    nmpl-20261218-v105  nmpl-20261218-v105-v4  15c2fb90-7801-442d-829c-a1da06fe3d00  lab-ovsdhcp-1  10.105.0.2  10.105.0.254  -
+admin    nmpl-20261218-v105  nmpl-20261218-v105-v4  7834ce8c-6ec8-42d0-a17d-b3601ee7744e  lab-ovsdhcp-2  10.105.0.3  10.105.0.253  10.105.0.254: taken by DHCP port 15c2fb90-7801-442d-829c-a1da06fe3d00 in this plan
+admin    nmpl-20261218-v106  nmpl-20261218-v106-v4  a0a4c484-f633-4d54-99f7-35f5f4edf09d  lab-ovsdhcp-1  10.106.0.2  10.106.0.254  -
+admin    nmpl-20261218-v106  nmpl-20261218-v106-v4  0d6f9dc3-3ae2-475c-bf9a-1679d7f05211  lab-ovsdhcp-2  10.106.0.3  10.106.0.253  10.106.0.254: taken by DHCP port a0a4c484-f633-4d54-99f7-35f5f4edf09d in this plan
+DHCP-MOVE: 4 ports to change, 0 skipped
+
+PLAN
+SRC PROJECT -> DST PROJECT  NETWORK             VLAN   MTU   ACTION           SUBNET                 CIDR           DHCP  SRC POOLS                DST POOL                   METADATA IP            WHY NOT FIRST IP
+--------------------------  ------------------  -----  ----  ---------------  ---------------------  -------------  ----  -----------------------  -------------------------  ---------------------  ----------------
+admin -> admin              nmpl-20261218-v105  105    1400  create           nmpl-20261218-v105-v4  10.105.0.0/24  yes   10.105.0.2-10.105.0.200  [10.105.0.4]               10.105.0.4             -
+admin -> admin              nmpl-20261218-v106  106    1400  create           nmpl-20261218-v106-v4  10.106.0.0/24  yes   10.106.0.2-10.106.0.200  [10.106.0.4]               10.106.0.4             -
+admin -> admin              nmpl-20261218-v107  107    1400  skip (match)     nmpl-20261218-v107-v4  10.107.0.0/24  yes   10.107.0.2-10.107.0.200  [10.107.0.2-10.107.0.200]  10.107.0.2 (existing)  -
+admin -> admin              nmpl-20261218-v108  108    1400  skip (match)     nmpl-20261218-v108-v4  10.108.0.0/24  yes   10.108.0.2-10.108.0.200  [10.108.0.8]               10.108.0.8 (existing)  -
+admin -> admin              dhcp-test-net       vxlan  1450  skip (not vlan)  -                      -              -     -                        -                          -                      -
+PLAN: 2 networks to create, 2 matched (skip), 5 warnings
+
+PREFLIGHT
+LEVEL  NETWORK             SUBNET                 REASON
+-----  ------------------  ---------------------  -----------------------------------------------------------------------------------------------------------------------------
+WARN   nmpl-20261218-v105  -                      provider vlan network: physical devices may use the top addresses; consider --exclude
+WARN   nmpl-20261218-v106  -                      provider vlan network: physical devices may use the top addresses; consider --exclude
+WARN   dhcp-test-net       -                      network type vxlan: skipped (net-sync handles vlan only)
+WARN   nmpl-20261218-v107  nmpl-20261218-v107-v4  existing dest pool has 199 addresses: dest may hand out an address alive on the source L2; not changed (skipped)
+WARN   -                   -                      dest quota subnet of project 0a5ad989318448b89f8ab5fd0b68c77f: raise 5 -> 6 (--auto-quota; used 4 + reserved 0 + 2 to create)
+INFO   nmpl-20261218-v107  nmpl-20261218-v107-v4  exists on dest: metadata 10.107.0.2, pool [10.107.0.2-10.107.0.200]; skipped
+INFO   nmpl-20261218-v108  nmpl-20261218-v108-v4  exists on dest: metadata 10.108.0.8, pool [10.108.0.8]; skipped
+
+journal: /root/nmpl-20261218/journals/net-sync-f5c496b6-ebe0-4f8f-92af-aaeeb641c502.json
+  QUOTA project=0a5ad989318448b89f8ab5fd0b68c77f subnet: 5 -> 6
+
+DHCP-MOVE journal: /root/nmpl-20261218/journals/dhcp-move-b69e68b2-10ec-4b76-bf15-17898281cf2b.json
+[1/4] net=nmpl-20261218-v105 (39510080-76ce-4534-9b19-0be0757d9719) port=15c2fb90-7801-442d-829c-a1da06fe3d00 agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.105.0.2 -> 10.105.0.254  rev 4->5
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 4.6s (DHCP gap on lab-ovsdhcp-1: 6.9s API-observed)
+  pause 10s
+[2/4] net=nmpl-20261218-v105 (39510080-76ce-4534-9b19-0be0757d9719) port=7834ce8c-6ec8-42d0-a17d-b3601ee7744e agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.105.0.3 -> 10.105.0.253  rev 4->5
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.5s (DHCP gap on lab-ovsdhcp-2: 6.8s API-observed)
+  pause 10s
+[3/4] net=nmpl-20261218-v106 (0bdda20b-133a-4fc8-8ed8-b0d9836badcf) port=a0a4c484-f633-4d54-99f7-35f5f4edf09d agent=lab-ovsdhcp-1
+  P1 fixed_ips 10.106.0.2 -> 10.106.0.254  rev 4->5
+  P2 removed from agent lab-ovsdhcp-1; port reserved_dhcp_port, DOWN after 4.3s
+  P3 added to agent lab-ovsdhcp-1
+  P4 ACTIVE after 2.4s (DHCP gap on lab-ovsdhcp-1: 6.8s API-observed)
+  pause 10s
+[4/4] net=nmpl-20261218-v106 (0bdda20b-133a-4fc8-8ed8-b0d9836badcf) port=0d6f9dc3-3ae2-475c-bf9a-1679d7f05211 agent=lab-ovsdhcp-2
+  P1 fixed_ips 10.106.0.3 -> 10.106.0.253  rev 4->5
+  P2 removed from agent lab-ovsdhcp-2; port reserved_dhcp_port, DOWN after 2.2s
+  P3 added to agent lab-ovsdhcp-2
+  P4 ACTIVE after 4.6s (DHCP gap on lab-ovsdhcp-2: 6.9s API-observed)
+DHCP-MOVE done: 4 ports at their target
+[1/4] net=nmpl-20261218-v105 vlan=105 mtu=1400
+  N1 network ea182377-382e-41b2-abdc-5635402e5515
+  N2 subnet 10.105.0.0/24 db5b9e48-d148-4ddd-a6b1-1f5261fd2edd pool [10.105.0.4] metadata 10.105.0.4 OK
+  N3 done
+[2/4] net=nmpl-20261218-v106 vlan=106 mtu=1400
+  N1 network b492bbe9-0e9a-4b07-96ec-f5812c51aa5e
+  N2 subnet 10.106.0.0/24 8ef4e168-2fda-49f9-ae7b-c4aace87599a pool [10.106.0.4] metadata 10.106.0.4 OK
+  N3 done
+[3/4] net=nmpl-20261218-v107 vlan=107 mtu=1400  SKIP (match: 8e6fe32c-8aa1-429f-9875-6caaba750366)
+[4/4] net=nmpl-20261218-v108 vlan=108 mtu=1400  SKIP (match: d0e371aa-e3a3-4912-b2de-6c28cd12d81b)
+
+APPLIED: journal /root/nmpl-20261218/journals/net-sync-f5c496b6-ebe0-4f8f-92af-aaeeb641c502.json
+rollback: neutron-migrate net-sync --src-rc /opt/ovsdhcp/admin-openrc.sh --dst-rc /root/dst-openrc.sh --rollback /root/nmpl-20261218/journals/net-sync-f5c496b6-ebe0-4f8f-92af-aaeeb641c502.json -y
+manual checks on dest:
+  docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=db5b9e48-d148-4ddd-a6b1-1f5261fd2edd   # expect classless_static_route with 169.254.169.254/32,10.105.0.4 and server_id=10.105.0.1
+  on a dest compute with a VM of the network: ip netns exec ovnmeta-ea182377-382e-41b2-abdc-5635402e5515 ip -br addr
+  docker exec ovn_northd ovn-nbctl --no-leader-only find DHCP_Options external_ids:subnet_id=8ef4e168-2fda-49f9-ae7b-c4aace87599a   # expect classless_static_route with 169.254.169.254/32,10.106.0.4 and server_id=10.106.0.1
+  on a dest compute with a VM of the network: ip netns exec ovnmeta-b492bbe9-0e9a-4b07-96ec-f5812c51aa5e ip -br addr
+exit=0
