@@ -120,6 +120,29 @@ def test_resume_does_not_relocate_a_skipped_network(h, capsys):
     assert dhcp_ips(h, net9) == ["10.109.0.253", "10.109.0.254"]
 
 
+@pytest.mark.parametrize("taken_by", ["dhcp", "vm", "aap", "gateway"])
+def test_existing_dest_metadata_ip_alive_on_source_stops(h, capsys, taken_by):
+    """Lab round 3: dest metadata .2 = live source DHCP port .2 on the same VLAN -> ERROR, nothing changed."""
+    net, sub, _ = low_dhcp_net(h)  # source DHCP ports at .2 and .3
+    other, _, _ = low_dhcp_net(h, name="v101", cidr="10.101.0.0/24", segid=101)  # would be created
+    ip = {"dhcp": "10.100.0.2", "vm": "10.100.0.50", "aap": "10.100.0.60", "gateway": "10.100.0.1"}[taken_by]
+    if taken_by == "vm":
+        h.src.add_port(net, [(sub, ip)], name="vm-web")
+    if taken_by == "aap":
+        p = h.src.add_port(net, [(sub, "10.100.0.61")], name="vm-lb")
+        p.allowed_address_pairs = [{"ip_address": ip}]
+    d = h.dst.add_network("vlan100-net", segid=100)
+    ds = h.dst.add_subnet(d, "10.100.0.0/24", gateway=None if taken_by == "gateway" else "10.100.0.1",
+                          pools=[{"start": ip, "end": ip}] if taken_by != "gateway"
+                          else [{"start": "10.100.0.9", "end": "10.100.0.9"}])
+    dest_meta(h, d, ds, ip)
+    assert h.sync("--network", "vlan100-net", "--network", "v101", "-y") == 3
+    out = capsys.readouterr().out
+    assert f"existing dest metadata IP conflicts with the source: {ip}" in out
+    assert "nothing changed" in out
+    assert not writes(h.src, SRC_WRITES) and not writes(h.dst, DST_WRITES)
+
+
 # ----------------------------------------------------------------------------- U3, U4
 def test_vlan_match_cidr_mismatch_is_error_nothing_changed(h):
     low_dhcp_net(h)

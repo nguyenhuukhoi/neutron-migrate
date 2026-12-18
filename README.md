@@ -145,7 +145,8 @@ run `dhcp-move` first. Design: [DESIGN-NETSYNC-DHCPMOVE.md](DESIGN-NETSYNC-DHCPM
   `skip (not vlan)` with a WARN and does not stop the run.
 * A network that already exists on dest (same VLAN and CIDRs) is skipped entirely: its source DHCP ports
   are not relocated and its dest metadata IP/pool is only reported (INFO; WARN if the pool has more than
-  one address).
+  one address). Exception: if that dest metadata IP is alive on the source (a fixed IP, an allowed address
+  pair or the gateway of the source subnet), it is a duplicate IP on the shared VLAN: ERROR, nothing changed.
 * `X` is computed as if the DHCP ports were already at their targets: with DHCP ports at `.4 .5 .6`
   today, the dry-run shows `X = .4`, because those ports will move to `.252-.254` first.
 * The DHCP timing options of `dhcp-move` (`--pause`, `--agent-timeout`, `--down-timeout`,

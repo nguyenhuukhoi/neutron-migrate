@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import ipaddress
 
+from neutron_migrate import ipplan
 from neutron_migrate import journal as jmod
 from neutron_migrate.display import Issue, label, name_and_id
 from neutron_migrate.netsync import attrs as attrs_mod
@@ -51,6 +52,21 @@ def extension_issues(exts: set[str], need_vlan_transparent: bool) -> list[Issue]
     if need_vlan_transparent and "vlan-transparent" not in exts:
         out.append(Issue("ERROR", "a source network is vlan_transparent but dest lacks 'vlan-transparent'"))
     return out
+
+
+def metadata_clash(src_ports, sub, metadata_ip: str | None) -> str | None:
+    """Why an existing dest metadata IP is also alive on the source L2 (fixed IP, allowed address
+    pair or gateway of the source subnet), or None."""
+    if not metadata_ip:
+        return None
+    occ = ipplan.build_occupied(src_ports, [sub], (), cloud="SOURCE").get(sub.id)
+    if occ is None:
+        return None
+    ip = ipplan.ip_int(metadata_ip)
+    rec = occ.record_for(ip) if ip in occ else None
+    if rec is None or rec.get("kind") == "exclude":
+        return None
+    return ipplan.explain(ip, rec, occ.net.version)
 
 
 def pool_size(pools) -> int:
@@ -226,6 +242,11 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
                         issues.append(Issue("INFO", f"exists on dest: metadata {se['metadata_ip_actual'] or '-'}, "
                                                     f"pool [{pools_text(se['dst_pools'])}]; skipped",
                                             network=nl, subnet=sl))
+                        clash = metadata_clash(ports, s, se["metadata_ip_actual"])
+                        if clash:  # user decision 2026-12-18: a duplicate IP on the shared L2 stops the run
+                            issues.append(Issue("ERROR", f"existing dest metadata IP conflicts with the source: {clash}; "
+                                                         "fix the dest subnet/metadata port before syncing",
+                                                network=nl, subnet=sl))
                         size = pool_size(se["dst_pools"])
                         if size > 1:
                             issues.append(Issue("WARN", f"existing dest pool has {size} addresses: dest may hand out "

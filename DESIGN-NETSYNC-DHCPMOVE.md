@@ -20,6 +20,7 @@ other means (metadata `.8`) is blocked the same way, and that ERROR stops every 
 | D2 | A network that already exists on dest (VLAN and CIDR match) is skipped entirely: no metadata IP or pool check, and no DHCP relocation on the source. One INFO line shows the existing dest metadata IP and pool. |
 | D3 | VLAN matches but CIDR differs (or the reverse): still ERROR. |
 | D4 | A source network can have 2 or 3 DHCP agents, so a subnet can have 2 or 3 DHCP ports. All of them are relocated, one port at a time. |
+| D6 | Exception to D2: an existing dest metadata IP that is alive on the source (fixed IP, allowed address pair or gateway of the source subnet) is a duplicate IP on the shared VLAN: ERROR, the run stops, nothing changed (user, 2026-12-18, after lab round 3). |
 | D5 | VLAN networks only. Any other type (vxlan, geneve, flat, ...) is skipped with a WARN (`skip (not vlan)`) instead of an ERROR that stops the run. |
 
 D2 also covers the default of not relocating DHCP for skipped networks. That network's dest pool is already
