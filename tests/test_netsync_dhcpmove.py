@@ -93,6 +93,33 @@ def test_existing_dest_network_skipped_entirely(h, capsys):
     assert not created_calls(h, "create_subnet")
 
 
+def test_resume_does_not_relocate_a_skipped_network(h, capsys):
+    """Lab 2026-12-18: on resume, match returns 'resume' for a journaled skip entry (its dest id is
+    known); the DHCP step must still leave that network alone, also when no child journal exists yet."""
+    net9, _, _ = low_dhcp_net(h, name="v109", cidr="10.109.0.0/24", segid=109)
+    net8, _, _ = low_dhcp_net(h, name="v108", cidr="10.108.0.0/24", segid=108)
+    d = h.dst.add_network("v108", segid=108)
+    ds = h.dst.add_subnet(d, "10.108.0.0/24", pools=[{"start": "10.108.0.8", "end": "10.108.0.8"}])
+    dest_meta(h, d, ds, "10.108.0.8")
+    crash(h.src, "update_fixed_ips", after=False)  # dies on the very first PUT
+    args = ("--network", "v109", "--network", "v108", "--pause", "0", "-y")
+    assert h.sync(*args) == 4
+    path = h.journals("net-sync")[0]
+    data = json.load(open(path, encoding="utf-8"))
+    data["dhcp_move_journal"] = None  # and no child recorded: the plan is rebuilt from scratch
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    for c in h.journals("dhcp-move"):
+        os.remove(c)
+    capsys.readouterr()
+    assert h.sync(*args) == 0
+    out = capsys.readouterr().out
+    plan = out[out.index("DHCP-MOVE PLAN"):out.index("DHCP-MOVE:")]
+    assert "v108" not in plan and "DHCP-MOVE: 2 ports to change" in out
+    assert dhcp_ips(h, net8) == ["10.108.0.2", "10.108.0.3"]
+    assert dhcp_ips(h, net9) == ["10.109.0.253", "10.109.0.254"]
+
+
 # ----------------------------------------------------------------------------- U3, U4
 def test_vlan_match_cidr_mismatch_is_error_nothing_changed(h):
     low_dhcp_net(h)

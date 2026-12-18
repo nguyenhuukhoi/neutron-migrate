@@ -155,7 +155,11 @@ def plan(src_ops, dst_ops, sel, *, dst_physnet: str, skip_first: int, exclude, p
                             include_ipv6=include_ipv6, expected_project_id=dp.id if dp else None)
         issues.extend(m.issues)
         ports = src_ops.ports_of(net.id)
-        dhcp_entries = dhcp_planner(net, m.action) if dhcp_planner is not None and m.action != "skip" else []
+        # relocate only for a network this run creates: a journaled 'skip' entry comes back from match as
+        # 'resume' (its dest id is in the journal) and must stay untouched (D2)
+        je = j_entries.get(net.id)
+        creates = m.action == "create" or (m.action == "resume" and (je or {}).get("action") != "skip")
+        dhcp_entries = dhcp_planner(net, m.action) if dhcp_planner is not None and creates else []
         predicted = predicted_ports(ports, dhcp_entries)
         for s in v4:
             issues.extend(host_route_issues(net, s, ports))
