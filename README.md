@@ -17,19 +17,35 @@ Opt in with `--include-ipv6` on either subcommand; see [IPv6 support](#ipv6-supp
 Python >= 3.10. Runtime dependencies: `openstacksdk`, `PyYAML`. `bash` is needed to read rc files
 (run it on the Linux deployment node).
 
+| Path | Content |
+|---|---|
+| `/opt/neutron-migrate` | source code (git clone) |
+| `/opt/neutron-migrate-venv` | Python venv; the command is `/opt/neutron-migrate-venv/bin/neutron-migrate` |
+
+Every example in this README uses these paths. Run as root (or a user that can write to `/opt`).
+
+On Ubuntu, `python3 -m venv` needs `python3-venv`, and a fresh node may not have `git`:
+
 ```bash
-git clone https://github.com/nguyenhuukhoi/neutron-migrate.git ~/neutron-migrate
-python3 -m venv ~/neutron-migrate-venv
-~/neutron-migrate-venv/bin/pip install ~/neutron-migrate      # installs the neutron-migrate command
-~/neutron-migrate-venv/bin/neutron-migrate --help
+apt-get update
+apt-get install -y python3-venv git
+```
+
+Install:
+
+```bash
+git clone https://github.com/nguyenhuukhoi/neutron-migrate.git /opt/neutron-migrate
+python3 -m venv /opt/neutron-migrate-venv
+/opt/neutron-migrate-venv/bin/pip install /opt/neutron-migrate      # installs the neutron-migrate command
+/opt/neutron-migrate-venv/bin/neutron-migrate --help
 ```
 
 Upgrade to the latest `main` (the version number does not change between fixes, so force the reinstall;
 `--no-deps` keeps the installed openstacksdk/PyYAML):
 
 ```bash
-git -C ~/neutron-migrate pull
-~/neutron-migrate-venv/bin/pip install --force-reinstall --no-deps ~/neutron-migrate
+git -C /opt/neutron-migrate pull
+/opt/neutron-migrate-venv/bin/pip install --force-reinstall --no-deps /opt/neutron-migrate
 ```
 
 ## Credentials (rc files)
@@ -76,16 +92,16 @@ export OS_AUTH_PLUGIN='password'
 
 ```bash
 # preview (always first)
-neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-net --dry-run
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-net --dry-run
 
 # apply, 10 s pause between ports
-neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-net --pause 10 -y
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-net --pause 10 -y
 
 # all networks of a project, keep the top 5 addresses for HSRP/VIPs outside Neutron
-neutron-migrate dhcp-move --project proj-a --exclude 10.100.0.250-10.100.0.254 -y
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --project proj-a --exclude 10.100.0.250-10.100.0.254 -y
 
 # with a data-plane check after each port
-neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-net -y \
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --network vlan100-net -y \
   --verify-cmd 'ssh {host} sudo ip netns exec qdhcp-{network_id} ip -br addr show | grep -wq {ip}'
 ```
 
@@ -167,9 +183,9 @@ run `dhcp-move` first. Design: [DESIGN-NETSYNC-DHCPMOVE.md](DESIGN-NETSYNC-DHCPM
   credentials: `--src-rc` or `OS_*`).
 
 ```bash
-neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-openrc.sh \
+/opt/neutron-migrate-venv/bin/neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-openrc.sh \
   --network vlan100-net --dry-run
-neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-openrc.sh \
+/opt/neutron-migrate-venv/bin/neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh --dst-rc /root/dst-openrc.sh \
   --project proj-a --project-map map.yaml -y
 ```
 
@@ -219,7 +235,7 @@ proj-a: proj-a-new
 Preview the mapping and planned resources first:
 
 ```bash
-neutron-migrate net-sync \
+/opt/neutron-migrate-venv/bin/neutron-migrate net-sync \
   --src-rc /etc/kolla/admin-openrc.sh \
   --dst-rc /root/dst-openrc.sh \
   --project proj-a \
@@ -302,10 +318,10 @@ local planner and tests. Live lab results and remaining limits are in
 [LAB-TEST-IPV6-20261203.md](LAB-TEST-IPV6-20261203.md).
 
 ```bash
-neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh \
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh \
   --project proj-a --include-ipv6 --dry-run
 
-neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh \
+/opt/neutron-migrate-venv/bin/neutron-migrate net-sync --src-rc /etc/kolla/admin-openrc.sh \
   --dst-rc /root/dst-openrc.sh --project proj-a \
   --project-map /root/project-map.yaml --include-ipv6 --dry-run
 ```
@@ -368,9 +384,9 @@ replace). A lock file `<journal-dir>/.lock` prevents two runs at once.
 * **Rollback is manual**, newest change first:
 
 ```bash
-neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --rollback ./journals/dhcp-move-<tx>.json --dry-run
-neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --rollback ./journals/dhcp-move-<tx>.json -y
-neutron-migrate net-sync --dst-rc /root/dst-openrc.sh --rollback ./journals/net-sync-<tx>.json -y
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --rollback ./journals/dhcp-move-<tx>.json --dry-run
+/opt/neutron-migrate-venv/bin/neutron-migrate dhcp-move --src-rc /etc/kolla/admin-openrc.sh --rollback ./journals/dhcp-move-<tx>.json -y
+/opt/neutron-migrate-venv/bin/neutron-migrate net-sync --dst-rc /root/dst-openrc.sh --rollback ./journals/net-sync-<tx>.json -y
 ```
 
   dhcp-move rollback puts the old addresses back and cycles each agent again (the preview shows the live
